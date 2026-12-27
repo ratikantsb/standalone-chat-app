@@ -26,9 +26,11 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 001 — Trace a local HTTP exchange](items/001-trace-local-http-exchange.md) · 27 December 2026 · [Two-profile trace passed](items/001-trace-local-http-exchange.md#browser-trace-27-december-2026). Request paths, failure diagnosis and polling trade-offs explained independently. Layer roles reviewed with hints.
 
+✅ [Item 002 — Establish the Windows application baseline](items/002-establish-windows-application-baseline.md) · 27 December 2026 · [Two Windows environments verified](items/002-establish-windows-application-baseline.md#review-and-evidence). Both tests passed and the learner explained worker-local state.
+
 **Deliverables**
 
-- [ ] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
+- [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
 - [ ] Implement a bounded in-memory HTTP send and poll API with a sequence cursor, input limits and safe text rendering.
 
 **Acceptance criteria**
