@@ -24,6 +24,8 @@ Follow the [roadmap working agreement](roadmap.md#working-agreement) and [mentor
 
 Trace a message through a temporary shared room on loopback.
 
+✅ [Item 001 — Trace a local HTTP exchange](items/001-trace-local-http-exchange.md) · 27 December 2026 · [Two-profile trace passed](items/001-trace-local-http-exchange.md#browser-trace-27-december-2026). Request paths, failure diagnosis and polling trade-offs explained independently. Layer roles reviewed with hints.
+
 **Deliverables**
 
 - [ ] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
