@@ -28,6 +28,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 002 — Establish the Windows application baseline](items/002-establish-windows-application-baseline.md) · 27 December 2026 · [Two Windows environments verified](items/002-establish-windows-application-baseline.md#review-and-evidence). Both tests passed and the learner explained worker-local state.
 
+✅ [Item 003 — Define the send and poll contract](items/003-define-send-and-poll-contract.md) · 29 December 2026 · [Contract and trace](../architecture/send-and-poll.md) verified offline. Eviction and cursor timing explained independently. Reviewed the effect of an early cursor update with hints.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
