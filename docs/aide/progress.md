@@ -32,6 +32,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 004 — Bound the temporary room](items/004-bound-the-temporary-room.md) · 29 December 2026 · [All six tests and HTTP smoke checks passed](items/004-bound-the-temporary-room.md#validation-results). Eviction and retention explained independently. Reviewed duplicate ID assignment with guidance.
 
+✅ [Item 005 — Accept validated HTTP sends](items/005-accept-validated-http-sends.md) · 29 December 2026 · [26 tests and live HTTP checks passed](items/005-accept-validated-http-sends.md#validation-results). Creation explained independently. Reviewed retries and delivery limits with hints.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.

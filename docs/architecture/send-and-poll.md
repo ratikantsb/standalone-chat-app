@@ -1,6 +1,6 @@
 # Stage 1 send and poll contract
 
-**Proposed contract for [item 003](../aide/items/003-define-send-and-poll-contract.md).** The base URL is `http://127.0.0.1:8000`. Items 004–006 will implement storage and routing. The existing application serves only the baseline page and framework routes.
+**Contract from [item 003](../aide/items/003-define-send-and-poll-contract.md).** The base URL is `http://127.0.0.1:8000`. The temporary room and [send route](../aide/items/005-accept-validated-http-sends.md) are implemented. Polling is planned for item 006.
 
 Use synthetic text on loopback. Keep one Uvicorn worker. Restarting it clears the room. Reload both browser pages after a known restart, as required by [item 009](../aide/queue/queue-001.md#item-009-verify-restart-behavior-and-diagnostics).
 
