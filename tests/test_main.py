@@ -69,3 +69,83 @@ def test_rejection_preserves_full_room_and_next_id(room, request_args, status, e
     reply = client.post("/message/send/", json={"message": "next"})
     assert_reply(reply, 201, {"message_id": 101})
     assert room.snapshot() == before[1:] + (Message(101, "next"),)
+
+
+POLL = "/message/fetch-new/"
+
+
+def check_poll(reader, after, expected, latest):
+    response = reader.get(POLL, params={} if after is None else {"after": after})
+    records = [{"message_id": number, "message": text} for number, text in expected]
+    assert_reply(response, 200, {"messages": records, "next_after": latest})
+    body = response.json()
+    assert type(body["next_after"]) is int
+    assert all(type(record["message_id"]) is int for record in body["messages"])
+    return body["next_after"]
+
+
+def test_empty_room(room):
+    check_poll(client, None, [], 0)
+    check_poll(client, 0, [], 0)
+    assert_reply(client.get(POLL + "?after=1"), 409, {"error": "future_cursor"})
+
+
+def test_independent_readers(room):
+    with TestClient(app) as other:
+        a = check_poll(client, None, [], 0)
+        b = check_poll(other, None, [], 0)
+        text = " Hi 😀 "
+        assert_reply(client.post("/message/send/", json={"message": text}), 201, {"message_id": 1})
+        b = check_poll(other, b, [(1, text)], 1)
+        assert_reply(other.post("/message/send/", json={"message": text}), 201, {"message_id": 2})
+        both = [(1, text), (2, text)]
+        a = check_poll(client, a, both, 2)
+        check_poll(client, 0, both, 2)
+        check_poll(client, a, [], 2)
+        check_poll(other, b, [(2, text)], 2)
+
+
+@pytest.mark.parametrize("query", [
+    "after", "after=", "after=-1", "after=01", "after=1.0", "after=%201",
+    "after=١", "other=1", "after=0&other=1", "after=2&after=2",
+])
+def test_invalid_cursor(room, query):
+    assert_reply(client.get(POLL + "?" + query), 400, {"error": "invalid_cursor"})
+    assert room.snapshot() == ()
+    assert room.append("first") == 1
+
+
+def test_large_future_cursor(room):
+    response = client.get(POLL + "?after=" + "9" * 5000)
+    assert_reply(response, 409, {"error": "future_cursor"})
+
+
+def test_first_eviction_and_recovery(room):
+    entries = [(i, f"M{i}") for i in range(1, 102)]
+    for _, text in entries[:-1]:
+        room.append(text)
+    check_poll(client, 0, entries[:-1], 100)
+    room.append("M101")
+    before = room.snapshot()
+    assert_reply(client.get(POLL + "?after=0"), 410, {"error": "expired_cursor"})
+    check_poll(client, 1, entries[1:], 101)
+    check_poll(client, 100, entries[-1:], 101)
+    check_poll(client, 101, [], 101)
+    check_poll(client, None, entries[1:], 101)
+    assert room.snapshot() == before
+    assert_reply(client.post("/message/send/", json={"message": "next"}), 201, {"message_id": 102})
+
+
+def test_append_during_poll_does_not_skip_a_message(room, monkeypatch):
+    room.append("M1")
+    snapshot = room.snapshot
+
+    def append_after_capture():
+        records = snapshot()
+        room.append("M2")
+        return records
+
+    with monkeypatch.context() as patch:
+        patch.setattr(room, "snapshot", append_after_capture)
+        position = check_poll(client, 0, [(1, "M1")], 1)
+    check_poll(client, position, [(2, "M2")], 2)

@@ -1,4 +1,5 @@
 import json
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -7,6 +8,37 @@ from room import Room
 
 app = FastAPI()
 app.state.room = Room()
+
+
+@app.get("/message/fetch-new/")
+async def fetch_new(request: Request) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    query = request.query_params
+    cursor = query.get("after")
+    if request.url.query and (
+        len(query.multi_items()) != 1
+        or cursor is None
+        or not re.fullmatch(r"0|[1-9][0-9]*", cursor)
+    ):
+        return JSONResponse({"error": "invalid_cursor"}, 400, headers)
+
+    records = request.app.state.room.snapshot()
+    latest = records[-1].message_id if records else 0
+    if cursor is not None:
+        # Check digit count before converting an arbitrarily long decimal.
+        if len(cursor) > len(str(latest)) or int(cursor) > latest:
+            return JSONResponse({"error": "future_cursor"}, 409, headers)
+        after = int(cursor)
+        if records and after < records[0].message_id - 1:
+            return JSONResponse({"error": "expired_cursor"}, 410, headers)
+    else:
+        after = 0
+
+    messages = [
+        {"message_id": record.message_id, "message": record.message}
+        for record in records if record.message_id > after
+    ]
+    return JSONResponse({"messages": messages, "next_after": latest}, headers=headers)
 
 
 def reject_nonfinite_number(value: str) -> None:

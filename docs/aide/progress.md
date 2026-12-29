@@ -34,6 +34,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 005 — Accept validated HTTP sends](items/005-accept-validated-http-sends.md) · 29 December 2026 · [26 tests and live HTTP checks passed](items/005-accept-validated-http-sends.md#validation-results). Creation explained independently. Reviewed retries and delivery limits with hints.
 
+✅ [Item 006 — Read new messages by cursor](items/006-read-new-messages-by-cursor.md) · 29 December 2026 · [41 tests and live HTTP checks passed](items/006-read-new-messages-by-cursor.md#validation-results). Independently explained skipped messages and eviction. Reviewed client-held cursors and cross-device resume with guidance.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
