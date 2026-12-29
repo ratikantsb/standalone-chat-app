@@ -45,4 +45,6 @@ Use pytest with `tests/test_*.py` files and `test_*` functions. Run `.\.venv\Scr
 
 ## Commits and Pull Requests
 
-The sole commit uses an imperative subject beginning with “Initialize.” Follow that style with a concise summary such as `Add chat history specification`. In pull requests, explain the change, link any related issue or feature specification, and include verification results. For template changes, show a short example of the generated output.
+Start every work item commit subject with the item number padded to three digits and a hyphen, followed immediately by a concise imperative summary. For example, use `005-Accept validated HTTP sends` for item 5 or `012-Add chat history` for item 12.
+
+In pull requests, explain the change, link any related issue or feature specification, and include verification results. For template changes, show a short example of the generated output.

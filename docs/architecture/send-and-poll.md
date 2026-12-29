@@ -4,6 +4,57 @@
 
 Use synthetic text on loopback. Keep one Uvicorn worker. Restarting it clears the room. Reload both browser pages after a known restart, as required by [item 009](../aide/queue/queue-001.md#item-009-verify-restart-behavior-and-diagnostics).
 
+## Request paths
+
+Both pages can initiate either path. Each uses HTTP over TCP/IP on loopback port 8000. A browser can reuse a connection across requests. The [timing experiment](../experiments/010-polling.md) measures across both paths.
+
+### Send from A
+
+```mermaid
+sequenceDiagram
+    participant A as Browser A
+    participant S as Uvicorn and FastAPI
+    participant R as In-memory room
+    Note over A: Start timing on form submission
+    A->>S: POST /message/send/ with JSON
+    alt Valid message
+        S->>R: Allocate ID and append under lock
+        R-->>S: Assigned ID
+        S-->>A: 201 with message_id
+        Note over A: Clear draft, keep poll cursor
+    else Invalid text
+        S-->>A: 422 with error
+        Note over A: Preserve draft
+    end
+```
+
+### Read from B
+
+```mermaid
+sequenceDiagram
+    participant B as Browser B
+    participant S as Uvicorn and FastAPI
+    participant R as In-memory room
+    B->>S: GET /message/fetch-new/ without query
+    S->>R: Capture snapshot
+    R-->>S: Retained records
+    S-->>B: 200 with messages and next_after
+    loop After previous read completes
+        Note over B: Wait selected interval
+        B->>S: GET /message/fetch-new/?after=N
+        S->>R: Capture snapshot
+        R-->>S: Records and latest ID
+        alt Valid cursor
+            S-->>B: 200 with newer records or empty array
+            Note over B: Insert text, then save next_after
+            Note over B: Observer timestamps first matching insertion
+        else Future or expired cursor
+            S-->>B: 409 or 410
+            Note over B: Warn and resume with a fresh snapshot
+        end
+    end
+```
+
 ## Wire conventions
 
 Every example uses HTTP/1.1 with `Host: 127.0.0.1:8000` and `Accept: application/json`. POST requests and all responses use `Content-Type: application/json` with UTF-8 bodies. GET requests have no body. Send `Cache-Control: no-store` on responses so polling observes current state. Each example below gives the request line, status and complete JSON bodies using these shared headers.

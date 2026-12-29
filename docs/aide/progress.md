@@ -42,6 +42,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 009 — Verify restart behavior and diagnostics](items/009-verify-restart-behavior-and-diagnostics.md) · 29 December 2026 · [44 tests, restart drill and diagnostic checks passed](items/009-verify-restart-behavior-and-diagnostics.md#validation-results). Distinguished server memory from browser state after the drill. Reviewed counter initialization and tracing rejected requests with guidance.
 
+✅ [Item 010 — Measure polling traffic and delivery delay](items/010-measure-polling-traffic-and-delivery-delay.md) · 29 December 2026 · [44 tests and eight windows verified](items/010-measure-polling-traffic-and-delivery-delay.md#validation-results). [Report](../experiments/010-polling.md) · [Raw observations](../experiments/010-measured.jsonl) · [Request paths](../architecture/send-and-poll.md#request-paths). Independent on request rate and push delivery. Long polling reviewed with hints. Independently traced both requests and diagnosed the polling wait on retest.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
