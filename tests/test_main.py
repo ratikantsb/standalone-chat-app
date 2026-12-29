@@ -21,6 +21,15 @@ def test_missing_route_returns_404():
     assert response.status_code == 404
 
 
+def test_home_has_accessible_send_form():
+    page = client.get("/").text
+    assert '<form' in page
+    assert '<label for="message">' in page
+    assert '<textarea id="message"' in page
+    assert '<button type="submit">' in page
+    assert 'role="status"' in page
+
+
 @pytest.fixture
 def room():
     original = app.state.room

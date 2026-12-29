@@ -36,6 +36,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 006 — Read new messages by cursor](items/006-read-new-messages-by-cursor.md) · 29 December 2026 · [41 tests and live HTTP checks passed](items/006-read-new-messages-by-cursor.md#validation-results). Independently explained skipped messages and eviction. Reviewed client-held cursors and cross-device resume with guidance.
 
+✅ [Item 007 — Send text from the browser](items/007-send-text-from-the-browser.md) · 29 December 2026 · [42 tests and Chrome checks passed](items/007-send-text-from-the-browser.md#validation-results). Distinguished HTTP responses from connection failures and identified duplicate retry risk. Reviewed when acceptance is uncertain.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
