@@ -1,8 +1,8 @@
 # Standalone chat progress
 
-**27 December 2026** · 0 of 5 MVP stages complete · 0 of 15 roadmap stages complete
+**30 December 2026** · 1 of 5 MVP stages complete · 1 of 15 roadmap stages complete
 
-Start with **Stage 1**. Stages 1–2 are loopback experiments with synthetic data. Stage 5 closes the local MVP. Later stages depend on evidence and need. Stage 10 can follow Stage 5 directly.
+Stage 1 is complete. Next is Stage 2 live exchange. Stages 1–2 are loopback experiments with synthetic data. Stage 5 closes the local MVP. Later stages depend on evidence and need. Stage 10 can follow Stage 5 directly.
 
 📋 Planned · 🚧 In Progress · ✅ Complete · ⏸️ Deferred · ❌ Excluded
 
@@ -20,7 +20,7 @@ Follow the [roadmap working agreement](roadmap.md#working-agreement) and [mentor
 
 ### Stage 1 — Polling between two browsers
 
-📋 Planned · Learning pending · **Vision level 1** · **Dependencies** None
+✅ Complete · Independent on transport retest · **Vision level 1** · **Dependencies** None
 
 Trace a message through a temporary shared room on loopback.
 
@@ -47,22 +47,24 @@ Trace a message through a temporary shared room on loopback.
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
-- [ ] Implement a bounded in-memory HTTP send and poll API with a sequence cursor, input limits and safe text rendering.
+- [x] Implement a bounded in-memory HTTP send and poll API with a sequence cursor, input limits and safe text rendering.
 
 **Acceptance criteria**
 
-- [ ] Exchange synthetic text both ways. Reject oversized input and show that restarting clears the room.
-- [ ] Compare idle request counts and render delay at two polling intervals over equal runs. Draw both request paths and predict the effect of long polling.
+- [x] Exchange synthetic text both ways. Reject oversized input and show that restarting clears the room.
+- [x] Compare idle request counts and render delay at two polling intervals over equal runs. Draw both request paths and predict the effect of long polling.
 
 **Learning check**
 
-- [ ] Trace TCP/IP and HTTP from both browsers. Compare polling, long polling and push.
+- [x] Trace TCP/IP and HTTP from both browsers. Compare polling, long polling and push. [Item 011 retest](items/011-verify-polling-baseline-for-live-exchange.md#validation-results) · 30 December 2026.
 
 ### Stage 2 — Live exchange
 
 📋 Planned · Learning pending · **Vision level 2** · **Dependencies** 1
 
 Push text between two connected profiles without polling.
+
+✅ [Item 011 — Verify the polling baseline for live exchange](items/011-verify-polling-baseline-for-live-exchange.md) · 30 December 2026 · [Replay passed](items/011-verify-polling-baseline-for-live-exchange.md#validation-results). Independently distinguished a timeout from delivery on message arrival.
 
 **Deliverables**
 
