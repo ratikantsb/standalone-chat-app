@@ -40,6 +40,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 008 — Display polled messages safely](items/008-display-polled-messages-safely.md) · 29 December 2026 · [43 tests and two-reader Chrome checks passed](items/008-display-polled-messages-safely.md#validation-results). Independently identified overlapping polls, HTML injection and skipped messages after early cursor advancement.
 
+✅ [Item 009 — Verify restart behavior and diagnostics](items/009-verify-restart-behavior-and-diagnostics.md) · 29 December 2026 · [44 tests, restart drill and diagnostic checks passed](items/009-verify-restart-behavior-and-diagnostics.md#validation-results). Distinguished server memory from browser state after the drill. Reviewed counter initialization and tracing rejected requests with guidance.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.

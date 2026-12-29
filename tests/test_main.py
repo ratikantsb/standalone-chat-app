@@ -1,3 +1,7 @@
+import json
+import logging
+from uuid import UUID
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -5,6 +9,33 @@ from main import app
 from room import Message, Room
 
 client = TestClient(app)
+
+
+def test_request_diagnostics(room, caplog):
+    headers = {
+        "Authorization": "Bearer probe-auth",
+        "Cookie": "sid=probe-cookie",
+        "X-Request-ID": "probe-caller",
+    }
+    seen = set()
+    caplog.set_level(logging.INFO, logger="uvicorn.chat")
+    for method, path, body, status, operation in [
+        ("POST", "/message/send/", {"message": "probe-message"}, 201, "send"),
+        ("POST", "/message/send/", {"extra": "probe-body"}, 422, "send"),
+        ("GET", "/message/fetch-new/", None, 200, "poll"),
+        ("GET", "/message/fetch-new/?after=probe-query", None, 400, "poll"),
+        ("GET", "/probe-path", None, 404, "other"),
+    ]:
+        caplog.clear()
+        response = client.request(method, path, headers=headers, json=body)
+        assert response.status_code == status
+        request_id = response.headers["x-request-id"]
+        assert UUID(request_id).version == 4
+        assert request_id not in seen
+        seen.add(request_id)
+        events = [json.loads(r.message) for r in caplog.records if r.name == "uvicorn.chat"]
+        assert events == [{"request_id": request_id, "operation": operation, "status": status}]
+        assert "probe-" not in caplog.text
 
 
 def test_home_page():

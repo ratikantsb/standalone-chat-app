@@ -1,13 +1,45 @@
 import json
+import logging
 import re
+from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from room import Room
 
-app = FastAPI()
+diagnostics = logging.getLogger("uvicorn.chat")
+OPERATIONS = {"/": "home", "/message/send/": "send", "/message/fetch-new/": "poll"}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Uvicorn's default access entries include untrusted paths and queries.
+    access = logging.getLogger("uvicorn.access")
+    was_disabled = access.disabled
+    access.disabled = True
+    try:
+        yield
+    finally:
+        access.disabled = was_disabled
+
+
+app = FastAPI(lifespan=lifespan)
 app.state.room = Room()
+
+
+@app.middleware("http")
+async def record_request(request: Request, call_next):
+    request_id = uuid4().hex
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    diagnostics.info(json.dumps({
+        "request_id": request_id,
+        "operation": OPERATIONS.get(request.scope["path"], "other"),
+        "status": response.status_code,
+    }))
+    return response
 
 
 @app.get("/message/fetch-new/")
