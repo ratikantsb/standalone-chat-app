@@ -92,7 +92,7 @@ def home() -> str:
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; background: #f2f5f5; color: #132f36; font: 16px/1.5 "Segoe UI", sans-serif; }
-        main { max-width: 600px; margin: 10vh auto; padding: 0 20px; }
+        main { max-width: 640px; margin: 5vh auto; padding: 0 20px; }
         h1 { margin: 6px 0 24px; font-size: clamp(28px, 6vw, 38px); letter-spacing: -1px; }
         small { color: #12685d; font-weight: 700; letter-spacing: 2px; }
         form { background: white; border: 1px solid #d6e2df; border-radius: 16px; padding: clamp(16px, 4vw, 28px); }
@@ -106,13 +106,40 @@ def home() -> str:
         button:disabled { opacity: .65; cursor: wait; }
         #count, #status { font-size: 14px; color: #506768; }
         #status { color: #09675e; }
-        #status.error, #count.error { color: #ab321d; }
+        #status.error, #count.error, #warning, #poll-status.error { color: #ab321d; }
+        section { margin-bottom: 18px; }
+        section .row { flex-wrap: wrap; font-size: 14px; }
+        select { font: inherit; padding: 6px; border: 1px solid #8fa8a6; border-radius: 6px; }
+        #poll-status { color: #12685d; }
+        #warning:empty { display: none; }
+        ol { list-style: none; padding: 0; max-height: 34vh; overflow: auto; margin: 12px 0; }
+        ol:empty { margin: 0; }
+        li { padding: 12px 16px; background: white; border-radius: 10px; display: flex; gap: 14px; }
+        li + li { margin-top: 6px; }
+        li::before { content: "#" attr(data-id); color: #12685d; font-size: 14px; }
+        li span { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
     </style>
 </head>
 <body>
     <main>
         <small>LOCAL ROOM</small>
         <h1>Standalone Chat</h1>
+        <section aria-label="Room messages">
+            <div class="row">
+                <span id="poll-status" role="status">Loading messages…</span>
+                <div>
+                    <label for="interval">Check every</label>
+                    <select id="interval">
+                        <option value="1000">1 second</option>
+                        <option value="2000" selected>2 seconds</option>
+                        <option value="5000">5 seconds</option>
+                    </select>
+                </div>
+            </div>
+            <p id="warning" role="alert"></p>
+            <button id="recover" type="button" hidden>Reload messages</button>
+            <ol id="messages" aria-label="Messages" aria-live="polite"></ol>
+        </section>
         <form>
             <div class="row">
                 <label for="message">Message</label>
@@ -178,6 +205,100 @@ def home() -> str:
                 draft.focus();
             }
         });
+    </script>
+    <script>
+        const list = document.querySelector("#messages");
+        const interval = document.querySelector("#interval");
+        const pollStatus = document.querySelector("#poll-status");
+        const warning = document.querySelector("#warning");
+        const recover = document.querySelector("#recover");
+        let cursor = 0;
+        let snapshot = true;
+        let pending = false;
+        let timer;
+
+        function render({messages, next_after}) {
+            if (!Array.isArray(messages) || !Number.isSafeInteger(next_after)) {
+                throw new Error("Invalid poll response");
+            }
+            const batch = document.createDocumentFragment();
+            let latest = snapshot ? 0 : cursor;
+            let previous = 0;
+            for (const {message_id: id, message} of messages) {
+                if (!Number.isSafeInteger(id) || id <= previous || typeof message !== "string") {
+                    throw new Error("Invalid message");
+                }
+                previous = id;
+                if (id <= latest) continue;
+                // Only a fresh snapshot can start beyond the next expected ID.
+                if ((!snapshot || latest > 0) && id !== latest + 1) {
+                    throw new Error("Missing message");
+                }
+                const row = document.createElement("li");
+                row.dataset.id = id;
+                const text = document.createElement("span");
+                text.textContent = message;
+                row.append(text);
+                batch.append(row);
+                latest = id;
+            }
+            if (latest !== next_after) throw new Error("Inconsistent cursor");
+            const follow = snapshot || list.scrollHeight - list.scrollTop - list.clientHeight < 4;
+            if (snapshot) list.replaceChildren(batch);
+            else if (batch.childElementCount) list.append(batch);
+            cursor = latest;
+            snapshot = false;
+            if (follow) list.scrollTop = list.scrollHeight;
+        }
+
+        function schedule() {
+            clearTimeout(timer);
+            if (!pending && recover.hidden) {
+                timer = setTimeout(poll, Number(interval.value));
+            }
+        }
+
+        async function poll() {
+            if (pending || !recover.hidden) return;
+            pending = true;
+            try {
+                const query = snapshot ? "" : "?after=" + cursor;
+                const response = await fetch("/message/fetch-new/" + query);
+                if (response.status === 400) {
+                    recover.hidden = false;
+                    pollStatus.textContent = "Invalid position. Reload messages to resume.";
+                    pollStatus.classList.add("error");
+                    return;
+                }
+                if (response.status === 409 || response.status === 410) {
+                    warning.textContent = response.status === 410
+                        ? "Some messages are no longer available."
+                        : "The room may have restarted.";
+                    snapshot = true;
+                    pollStatus.textContent = "Reloading messages…";
+                    return;
+                }
+                if (response.status !== 200) throw new Error("Poll failed");
+                render(await response.json());
+                const status = cursor ? "Up to date · #" + cursor : "No messages yet";
+                if (pollStatus.textContent !== status) pollStatus.textContent = status;
+                pollStatus.classList.remove("error");
+            } catch {
+                pollStatus.textContent = "Could not load messages. Retrying…";
+                pollStatus.classList.add("error");
+            } finally {
+                pending = false;
+                schedule();
+            }
+        }
+
+        interval.addEventListener("change", schedule);
+        recover.addEventListener("click", () => {
+            recover.hidden = true;
+            snapshot = true;
+            poll();
+        });
+        poll();
     </script>
 </body>
 </html>"""

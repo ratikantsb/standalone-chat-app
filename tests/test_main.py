@@ -83,6 +83,15 @@ def test_rejection_preserves_full_room_and_next_id(room, request_args, status, e
 POLL = "/message/fetch-new/"
 
 
+def test_home_has_room_and_poll_controls():
+    page = client.get("/").text
+    assert '<ol id="messages"' in page
+    assert '<label for="interval">' in page
+    assert '<option value="2000" selected>' in page
+    assert 'id="poll-status" role="status"' in page
+    assert 'id="recover"' in page
+
+
 def check_poll(reader, after, expected, latest):
     response = reader.get(POLL, params={} if after is None else {"after": after})
     records = [{"message_id": number, "message": text} for number, text in expected]

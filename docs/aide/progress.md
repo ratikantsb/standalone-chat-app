@@ -38,6 +38,8 @@ Trace a message through a temporary shared room on loopback.
 
 ✅ [Item 007 — Send text from the browser](items/007-send-text-from-the-browser.md) · 29 December 2026 · [42 tests and Chrome checks passed](items/007-send-text-from-the-browser.md#validation-results). Distinguished HTTP responses from connection failures and identified duplicate retry risk. Reviewed when acceptance is uncertain.
 
+✅ [Item 008 — Display polled messages safely](items/008-display-polled-messages-safely.md) · 29 December 2026 · [43 tests and two-reader Chrome checks passed](items/008-display-polled-messages-safely.md#validation-results). Independently identified overlapping polls, HTML injection and skipped messages after early cursor advancement.
+
 **Deliverables**
 
 - [x] Record native Windows setup, pinned Python dependencies, launch and pytest commands. Start with FastAPI, Uvicorn and plain browser JavaScript.
