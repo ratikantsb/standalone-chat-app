@@ -48,6 +48,7 @@ ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:8000"})
 
 
 OUTBOUND_CAPACITY = 16
+WRITE_TIMEOUT = 2.0
 
 
 class Peer:
@@ -58,10 +59,16 @@ class Peer:
         self.overflow = False
         self.writer = asyncio.create_task(self.write_events())
 
-    async def write_events(self):
+    async def write_events(self) -> int:
         while True:
             event = await self.queue.get()
-            await self.socket.send_json(event)
+            try:
+                async with asyncio.timeout(WRITE_TIMEOUT):
+                    await self.socket.send_json(event)
+            except TimeoutError:
+                return 1013
+            finally:
+                self.queue.task_done()
 
     def enqueue(self, event):
         try:
@@ -101,11 +108,19 @@ async def read_events(peer: Peer) -> int | None:
         await asyncio.sleep(0)
 
 
+async def close_socket(socket: WebSocket, code: int):
+    try:
+        async with asyncio.timeout(WRITE_TIMEOUT):
+            await socket.close(code=code)
+    except TimeoutError:
+        diagnostics.warning("WebSocket close write timed out")
+
+
 @app.websocket("/ws")
 async def live_socket(socket: WebSocket):
     origins = socket.headers.getlist("origin")
     if len(origins) != 1 or origins[0] not in ALLOWED_ORIGINS:
-        await socket.close()
+        await close_socket(socket, 1008)
         return
 
     await socket.accept()
@@ -123,12 +138,14 @@ async def live_socket(socket: WebSocket):
         # Let both tasks unwind even when the surrounding ASGI scope is cancelled.
         with CancelScope(shield=True):
             await asyncio.gather(*tasks, return_exceptions=True)
+        while not peer.queue.empty():
+            peer.queue.get_nowait()
+            peer.queue.task_done()
 
-    if not peer.writer.cancelled():
-        peer.writer.result()
+    writer_code = None if peer.writer.cancelled() else peer.writer.result()
     code = None if reader.cancelled() else reader.result()
-    if peer.overflow or code:
-        await socket.close(code=1013 if peer.overflow else code)
+    if peer.overflow or writer_code or code:
+        await close_socket(socket, 1013 if peer.overflow else writer_code or code)
 
 
 @app.middleware("http")

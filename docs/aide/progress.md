@@ -76,6 +76,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 016 — Broadcast through bounded queues](items/016-broadcast-through-bounded-queues.md) · 31 December 2026 · [Broadcast verification](items/016-broadcast-through-bounded-queues.md#validation-results). Independent on ordering retest. Passed overflow retest after review.
 
+✅ [Item 017 — Detect and clean up stale sockets](items/017-detect-and-clean-up-stale-sockets.md) · 31 December 2026 · [Cleanup timings](items/017-detect-and-clean-up-stale-sockets.md#validation-results). Silent loss identified. Passed heartbeat timing retest after review.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

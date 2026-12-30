@@ -28,6 +28,12 @@ sequenceDiagram
 
 Only the initiating profile participates. For a server-initiated close reverse the Close arrows. Stop accepting sends and remove the socket from future broadcasts on entering closing. Discard unsent queued events for that peer. Abrupt transport loss may skip both Close frames. The other peer stays open.
 
+## Heartbeats and stalled writes
+
+[Item 017](../aide/items/017-detect-and-clean-up-stale-sockets.md#validation-results) uses the launch options below. Uvicorn sends a Ping every 2 seconds and allows 2 seconds for the matching Pong. No chat traffic is required. A clean Close signals departure, while a half-open connection may leave the server waiting indefinitely for input. On a missing Pong the backend attempts Close 1011 and tears down the transport. Loss just after a Pong can take about 4 seconds to detect plus scheduling delay.
+
+The application allows 2 seconds per data write. Timeout initiates 1013 even below queue capacity. On exit remove the peer, cancel and join outstanding tasks and discard queued events. Application Close writes have a separate 2-second deadline. The peer may never see a Close if the transport is blocked. These lab timings depend on a responsive event loop.
+
 ## Limits and validation order
 
 [Item 015](../aide/items/015-validate-incoming-live-messages.md#validation-results) implements inbound validation and errors. [Item 016](../aide/items/016-broadcast-through-bounded-queues.md#validation-results) uses the accepted count as the broadcast sequence. Each peer has 16 waiting slots shared by chat and error events plus one write in flight. A full queue on enqueue removes that peer immediately, cancels its writer and initiates Close 1013.
@@ -35,7 +41,7 @@ Only the initiating profile participates. For a server-initiated close reverse t
 Use this PowerShell command for live validation. Omitting the size and compression options leaves only the application check at 8192 bytes, after transport buffering.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --ws websockets-sansio --ws-max-size 8192 --ws-per-message-deflate false --log-level warning
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --ws websockets-sansio --ws-max-size 8192 --ws-per-message-deflate false --ws-ping-interval 2 --ws-ping-timeout 2 --log-level warning
 ```
 
 1. At the WebSocket backend disable compression and cap each frame payload and the cumulative reassembled data message at **8192 bytes**. Count UTF-8 payload bytes including JSON syntax, escapes and whitespace, excluding frame headers, mask keys and interleaved control frames. A message spans one data frame or an initial fragment plus continuations. Reject as soon as either cap is exceeded, before application parsing. Two fragments of 4096 and 4097 bytes fail together. A split UTF-8 character is legal across fragments.

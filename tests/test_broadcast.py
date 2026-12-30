@@ -32,6 +32,7 @@ def test_stalled_writer_is_evicted(monkeypatch):
                     assert slow.queue.full() and len(peers) == 3
             assert c.receive()["code"] == 1013
             assert slow.writer.cancelled()
+            assert slow.queue.empty()
             assert slow.id not in peers and len(peers) == 2
         b.send_json({"v": 1, "type": "send", "text": "after"})
         assert a.receive_json() == b.receive_json() == {
