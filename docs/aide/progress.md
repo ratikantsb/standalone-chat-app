@@ -66,6 +66,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 011 — Verify the polling baseline for live exchange](items/011-verify-polling-baseline-for-live-exchange.md) · 30 December 2026 · [Replay passed](items/011-verify-polling-baseline-for-live-exchange.md#validation-results). Independently distinguished a timeout from delivery on message arrival.
 
+✅ [Item 012 — Define versioned WebSocket events](items/012-define-versioned-websocket-events.md) · 31 December 2026 · [Offline verification](items/012-define-versioned-websocket-events.md#validation-results). Learning review pending.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.
