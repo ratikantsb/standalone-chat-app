@@ -72,6 +72,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 014 — Track active connections in one process](items/014-track-active-connections.md) · 31 December 2026 · [Registry verification](items/014-track-active-connections.md#validation-results). Counts correct after review. Split counts correct. Independently explained cross-worker delivery with Redis Pub/Sub.
 
+✅ [Item 015 — Validate incoming live messages](items/015-validate-incoming-live-messages.md) · 31 December 2026 · [Validation results](items/015-validate-incoming-live-messages.md#validation-results). Independent on both layers. Overhead retest pending.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

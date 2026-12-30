@@ -13,21 +13,35 @@ diagnostics = logging.getLogger("uvicorn.chat")
 OPERATIONS = {"/": "home", "/message/send/": "send", "/message/fetch-new/": "poll"}
 
 
+def redact_ws_decode_error(record: logging.LogRecord) -> bool:
+    # Uvicorn's SansIO traceback includes the rejected byte and its offset.
+    if (record.msg == "Invalid UTF-8 sequence received from client."
+            and record.exc_info and isinstance(record.exc_info[1], UnicodeDecodeError)):
+        record.exc_info = None
+        record.exc_text = None
+    return True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Uvicorn's default access entries include untrusted paths and queries.
     access = logging.getLogger("uvicorn.access")
     was_disabled = access.disabled
     access.disabled = True
+    errors = logging.getLogger("uvicorn.error")
+    errors.addFilter(redact_ws_decode_error)
     try:
         yield
     finally:
+        errors.removeFilter(redact_ws_decode_error)
         access.disabled = was_disabled
 
 
 app = FastAPI(lifespan=lifespan)
 app.state.room = Room()
 app.state.connections = {}
+app.state.accepted_sends = 0
+MAX_LIVE_BYTES = 8192
 ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:8000"})
 
 
@@ -43,9 +57,23 @@ async def live_socket(socket: WebSocket):
     connection_id = uuid4().hex
     connections[connection_id] = socket
     try:
-        # Only the handshake is supported until live events are implemented.
-        if (await socket.receive())["type"] == "websocket.receive":
-            await socket.close(code=1008)
+        while True:
+            event = await socket.receive()
+            if event["type"] == "websocket.disconnect":
+                return
+            binary = event.get("bytes")
+            if binary is not None:
+                await socket.close(code=1009 if len(binary) > MAX_LIVE_BYTES else 1003)
+                return
+            raw = event["text"]
+            if len(raw.encode("utf-8")) > MAX_LIVE_BYTES:
+                await socket.close(code=1009)
+                return
+            error = live_error(raw)
+            if error:
+                await socket.send_json({"v": 1, "type": "error", "code": error})
+            else:
+                socket.app.state.accepted_sends += 1
     finally:
         del connections[connection_id]
 
@@ -98,6 +126,44 @@ def reject_nonfinite_number(value: str) -> None:
     raise ValueError("Invalid JSON number")
 
 
+def text_error(message: object) -> str | None:
+    if not isinstance(message, str) or not message or message.isspace():
+        return "invalid_message"
+    try:
+        message.encode("utf-8")
+    except UnicodeEncodeError:
+        return "invalid_message"
+    return "message_too_long" if len(message) > 500 else None
+
+
+def live_error(raw: str) -> str | None:
+    duplicate = False
+
+    def collect_fields(pairs):
+        nonlocal duplicate
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            duplicate = True
+        return fields
+
+    try:
+        data = json.loads(raw, parse_constant=reject_nonfinite_number,
+                          object_pairs_hook=collect_fields)
+    except (ValueError, RecursionError):
+        return "invalid_json"
+    if duplicate or not isinstance(data, dict) or type(data.get("v")) is not int:
+        return "invalid_envelope"
+    if data["v"] != 1:
+        return "unsupported_version"
+    if not isinstance(data.get("type"), str):
+        return "invalid_envelope"
+    if data["type"] != "send":
+        return "unsupported_type"
+    if data.keys() != {"v", "type", "text"}:
+        return "invalid_envelope"
+    return "invalid_text" if text_error(data["text"]) else None
+
+
 def single_field(pairs: list) -> dict:
     # A normal dict would silently collapse repeated message keys.
     return dict(pairs) if len(pairs) == 1 else {}
@@ -121,14 +187,9 @@ async def send_message(request: Request) -> JSONResponse:
     if not isinstance(payload, dict) or payload.keys() != {"message"}:
         return JSONResponse({"error": "invalid_message"}, 422, headers)
     message = payload["message"]
-    if not isinstance(message, str) or not message or message.isspace():
-        return JSONResponse({"error": "invalid_message"}, 422, headers)
-    try:
-        message.encode("utf-8")
-    except UnicodeEncodeError:
-        return JSONResponse({"error": "invalid_message"}, 422, headers)
-    if len(message) > 500:
-        return JSONResponse({"error": "message_too_long"}, 422, headers)
+    error = text_error(message)
+    if error:
+        return JSONResponse({"error": error}, 422, headers)
 
     message_id = request.app.state.room.append(message)
     return JSONResponse({"message_id": message_id}, 201, headers)

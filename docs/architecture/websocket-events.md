@@ -4,7 +4,7 @@
 
 ## Opening and closing
 
-[Item 013](../aide/items/013-check-websocket-origins.md#validation-results) implements the handshake. Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity. Until event handling lands, application data triggers Close 1008.
+[Item 013](../aide/items/013-check-websocket-origins.md#validation-results) implements the handshake. Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity.
 
 ```mermaid
 sequenceDiagram
@@ -18,7 +18,7 @@ sequenceDiagram
     else Allowed Origin
         S-->>P: HTTP 101 Switching Protocols (open)
         S->>S: Register socket under a fresh opaque ID
-        Note over P,S: Live events planned while open
+        Note over P,S: Validate sends while open
         P->>S: Close 1000 (closing)
         S-->>P: Close 1000 (closed after transport shutdown)
     end
@@ -29,6 +29,14 @@ sequenceDiagram
 Only the initiating profile participates. For a server-initiated close reverse the Close arrows. Stop accepting sends and remove the socket from future broadcasts on entering closing. Discard unsent queued events for that peer. Abrupt transport loss may skip both Close frames. The other peer stays open.
 
 ## Limits and validation order
+
+[Item 015](../aide/items/015-validate-incoming-live-messages.md#validation-results) implements inbound validation and errors. Valid sends increment a worker-local counter without storage, acknowledgement or broadcast. Chat delivery and ordering remain proposed.
+
+Use this PowerShell command for live validation. Omitting the size and compression options leaves only the application check at 8192 bytes, after transport buffering.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1 --ws websockets-sansio --ws-max-size 8192 --ws-per-message-deflate false --log-level warning
+```
 
 1. At the WebSocket backend disable compression and cap each frame payload and the cumulative reassembled data message at **8192 bytes**. Count UTF-8 payload bytes including JSON syntax, escapes and whitespace, excluding frame headers, mask keys and interleaved control frames. A message spans one data frame or an initial fragment plus continuations. Reject as soon as either cap is exceeded, before application parsing. Two fragments of 4096 and 4097 bytes fail together. A split UTF-8 character is legal across fragments.
 2. For in-budget messages reject binary, then check UTF-8 across the whole text message at the backend. Parse one JSON value at the application. Validate the envelope, version, event type and fields in that order.

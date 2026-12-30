@@ -34,11 +34,11 @@ def test_repeated_origin_is_rejected():
             pytest.fail("unexpected upgrade")
 
 
-def test_handshake_only_rejects_data():
+def test_binary_rejected():
     with TestClient(app) as client:
         with client.websocket_connect("/ws", headers={"Origin": ORIGIN}) as socket:
-            socket.send_text("test")
-            assert socket.receive()["code"] == 1008
+            socket.send_bytes(b"test")
+            assert socket.receive()["code"] == 1003
     assert not app.state.connections
 
 
@@ -63,6 +63,6 @@ def test_registry_cleanup_on_disconnect_and_handler_failure(monkeypatch):
 
                 assert connections == {b_id: b_socket}
                 monkeypatch.setattr(b_socket, "close", fail_close)
-                b.send_text("test")
+                b.send_bytes(b"test")
                 assert failed.wait(timeout=2)
         assert not connections
