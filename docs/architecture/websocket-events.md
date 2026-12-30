@@ -4,14 +4,16 @@
 
 ## Opening and closing
 
-Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity.
+[Item 013](../aide/items/013-check-websocket-origins.md#validation-results) implements the handshake only. Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity. Until event handling lands, application data triggers Close 1008.
 
 ```mermaid
 sequenceDiagram
     participant P as A or B
     participant S as Server
     P->>S: GET /ws with Upgrade (connecting)
-    alt Missing, repeated or disallowed Origin
+    alt Repeated Origin headers
+        S-->>P: HTTP 400 from backend (closed)
+    else Missing or disallowed Origin
         S-->>P: HTTP 403 (closed, no WebSocket Close)
     else Allowed Origin
         S-->>P: HTTP 101 Switching Protocols (open)

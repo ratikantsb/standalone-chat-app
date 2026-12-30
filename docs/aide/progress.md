@@ -68,6 +68,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 012 — Define versioned WebSocket events](items/012-define-versioned-websocket-events.md) · 31 December 2026 · [Offline verification](items/012-define-versioned-websocket-events.md#validation-results). Learning review pending.
 
+✅ [Item 013 — Check origins during the WebSocket upgrade](items/013-check-websocket-origins.md) · 31 December 2026 · [Live verification](items/013-check-websocket-origins.md#validation-results). Learning review pending.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

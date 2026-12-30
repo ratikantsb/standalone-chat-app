@@ -4,7 +4,7 @@ import re
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from room import Room
@@ -27,6 +27,20 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.state.room = Room()
+ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:8000"})
+
+
+@app.websocket("/ws")
+async def live_socket(socket: WebSocket):
+    origins = socket.headers.getlist("origin")
+    if len(origins) != 1 or origins[0] not in ALLOWED_ORIGINS:
+        await socket.close()
+        return
+
+    await socket.accept()
+    # Only the handshake is supported until live events are implemented.
+    if (await socket.receive())["type"] == "websocket.receive":
+        await socket.close(code=1008)
 
 
 @app.middleware("http")
