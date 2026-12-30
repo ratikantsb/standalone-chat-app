@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.state.room = Room()
+app.state.connections = {}
 ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:8000"})
 
 
@@ -38,9 +39,15 @@ async def live_socket(socket: WebSocket):
         return
 
     await socket.accept()
-    # Only the handshake is supported until live events are implemented.
-    if (await socket.receive())["type"] == "websocket.receive":
-        await socket.close(code=1008)
+    connections = socket.app.state.connections
+    connection_id = uuid4().hex
+    connections[connection_id] = socket
+    try:
+        # Only the handshake is supported until live events are implemented.
+        if (await socket.receive())["type"] == "websocket.receive":
+            await socket.close(code=1008)
+    finally:
+        del connections[connection_id]
 
 
 @app.middleware("http")

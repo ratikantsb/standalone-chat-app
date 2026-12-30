@@ -70,6 +70,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 013 — Check origins during the WebSocket upgrade](items/013-check-websocket-origins.md) · 31 December 2026 · [Live verification](items/013-check-websocket-origins.md#validation-results). Learning review pending.
 
+✅ [Item 014 — Track active connections in one process](items/014-track-active-connections.md) · 31 December 2026 · [Registry verification](items/014-track-active-connections.md#validation-results). Counts correct after review. Split counts correct. Independently explained cross-worker delivery with Redis Pub/Sub.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

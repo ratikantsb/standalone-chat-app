@@ -4,7 +4,7 @@
 
 ## Opening and closing
 
-[Item 013](../aide/items/013-check-websocket-origins.md#validation-results) implements the handshake only. Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity. Until event handling lands, application data triggers Close 1008.
+[Item 013](../aide/items/013-check-websocket-origins.md#validation-results) implements the handshake. Each browser independently opens `ws://127.0.0.1:8000/ws`. For a valid HTTP/1.1 upgrade request require exactly one Origin matching `http://127.0.0.1:8000`. This checks the browser page origin and establishes no identity. Until event handling lands, application data triggers Close 1008.
 
 ```mermaid
 sequenceDiagram
@@ -17,11 +17,14 @@ sequenceDiagram
         S-->>P: HTTP 403 (closed, no WebSocket Close)
     else Allowed Origin
         S-->>P: HTTP 101 Switching Protocols (open)
-        Note over P,S: Live events while open
+        S->>S: Register socket under a fresh opaque ID
+        Note over P,S: Live events planned while open
         P->>S: Close 1000 (closing)
         S-->>P: Close 1000 (closed after transport shutdown)
     end
 ```
+
+[Item 014](../aide/items/014-track-active-connections.md#validation-results) tracks each accepted socket under a worker-local UUID4. Rejections never enter the registry. On handler exit, including failure, the worker removes that entry in a finally block. A second worker would have a separate registry. The remaining event and broadcast behavior below is proposed.
 
 Only the initiating profile participates. For a server-initiated close reverse the Close arrows. Stop accepting sends and remove the socket from future broadcasts on entering closing. Discard unsent queued events for that peer. Abrupt transport loss may skip both Close frames. The other peer stays open.
 
