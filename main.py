@@ -1,9 +1,11 @@
+import asyncio
 import json
 import logging
 import re
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
+from anyio import CancelScope
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -45,6 +47,60 @@ MAX_LIVE_BYTES = 8192
 ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:8000"})
 
 
+OUTBOUND_CAPACITY = 16
+
+
+class Peer:
+    def __init__(self, socket: WebSocket):
+        self.socket = socket
+        self.id = uuid4().hex
+        self.queue = asyncio.Queue(maxsize=OUTBOUND_CAPACITY)
+        self.overflow = False
+        self.writer = asyncio.create_task(self.write_events())
+
+    async def write_events(self):
+        while True:
+            event = await self.queue.get()
+            await self.socket.send_json(event)
+
+    def enqueue(self, event):
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            self.overflow = True
+            self.socket.app.state.connections.pop(self.id, None)
+            self.writer.cancel()
+
+
+def broadcast(state, text):
+    # No await between assigning the sequence and enqueueing every copy.
+    state.accepted_sends += 1
+    chat = {"v": 1, "type": "chat", "seq": state.accepted_sends, "text": text}
+    for peer in tuple(state.connections.values()):
+        peer.enqueue(chat)
+
+
+async def read_events(peer: Peer) -> int | None:
+    socket = peer.socket
+    while not peer.writer.done() and not peer.overflow:
+        event = await socket.receive()
+        if event["type"] == "websocket.disconnect" or peer.overflow or peer.writer.done():
+            return None
+        binary = event.get("bytes")
+        if binary is not None:
+            return 1009 if len(binary) > MAX_LIVE_BYTES else 1003
+        raw = event["text"]
+        if len(raw.encode("utf-8")) > MAX_LIVE_BYTES:
+            return 1009
+        text, error = parse_live(raw)
+        if error:
+            peer.enqueue({"v": 1, "type": "error", "code": error})
+        else:
+            broadcast(socket.app.state, text)
+        # Give writers a turn even when receive has buffered input.
+        await asyncio.sleep(0)
+
+
 @app.websocket("/ws")
 async def live_socket(socket: WebSocket):
     origins = socket.headers.getlist("origin")
@@ -54,28 +110,25 @@ async def live_socket(socket: WebSocket):
 
     await socket.accept()
     connections = socket.app.state.connections
-    connection_id = uuid4().hex
-    connections[connection_id] = socket
+    peer = Peer(socket)
+    connections[peer.id] = peer
+    reader = asyncio.create_task(read_events(peer))
+    tasks = (reader, peer.writer)
     try:
-        while True:
-            event = await socket.receive()
-            if event["type"] == "websocket.disconnect":
-                return
-            binary = event.get("bytes")
-            if binary is not None:
-                await socket.close(code=1009 if len(binary) > MAX_LIVE_BYTES else 1003)
-                return
-            raw = event["text"]
-            if len(raw.encode("utf-8")) > MAX_LIVE_BYTES:
-                await socket.close(code=1009)
-                return
-            error = live_error(raw)
-            if error:
-                await socket.send_json({"v": 1, "type": "error", "code": error})
-            else:
-                socket.app.state.accepted_sends += 1
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        del connections[connection_id]
+        connections.pop(peer.id, None)
+        for task in tasks:
+            task.cancel()
+        # Let both tasks unwind even when the surrounding ASGI scope is cancelled.
+        with CancelScope(shield=True):
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    if not peer.writer.cancelled():
+        peer.writer.result()
+    code = None if reader.cancelled() else reader.result()
+    if peer.overflow or code:
+        await socket.close(code=1013 if peer.overflow else code)
 
 
 @app.middleware("http")
@@ -136,7 +189,7 @@ def text_error(message: object) -> str | None:
     return "message_too_long" if len(message) > 500 else None
 
 
-def live_error(raw: str) -> str | None:
+def parse_live(raw: str) -> tuple[str | None, str | None]:
     duplicate = False
 
     def collect_fields(pairs):
@@ -150,18 +203,20 @@ def live_error(raw: str) -> str | None:
         data = json.loads(raw, parse_constant=reject_nonfinite_number,
                           object_pairs_hook=collect_fields)
     except (ValueError, RecursionError):
-        return "invalid_json"
+        return None, "invalid_json"
     if duplicate or not isinstance(data, dict) or type(data.get("v")) is not int:
-        return "invalid_envelope"
+        return None, "invalid_envelope"
     if data["v"] != 1:
-        return "unsupported_version"
+        return None, "unsupported_version"
     if not isinstance(data.get("type"), str):
-        return "invalid_envelope"
+        return None, "invalid_envelope"
     if data["type"] != "send":
-        return "unsupported_type"
+        return None, "unsupported_type"
     if data.keys() != {"v", "type", "text"}:
-        return "invalid_envelope"
-    return "invalid_text" if text_error(data["text"]) else None
+        return None, "invalid_envelope"
+    if text_error(data["text"]):
+        return None, "invalid_text"
+    return data["text"], None
 
 
 def single_field(pairs: list) -> dict:

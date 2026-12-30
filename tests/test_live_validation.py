@@ -43,6 +43,8 @@ def test_reject_then_recover(raw, code, caplog):
         ws.send_text(send("x" * 500))
         emoji = send("\U0001f600" * 500)
         ws.send_text(emoji + " " * (8192 - len(emoji.encode())))
+        for seq, text in enumerate([" secret-015 ", "x" * 500, chr(0x1F600) * 500], before + 1):
+            assert ws.receive_json() == {"v": 1, "type": "chat", "seq": seq, "text": text}
         # A final error synchronizes the test with the sequential receive loop.
         ws.send_text("{}")
         assert ws.receive_json()["code"] == "invalid_envelope"

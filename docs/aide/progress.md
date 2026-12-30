@@ -74,6 +74,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 015 — Validate incoming live messages](items/015-validate-incoming-live-messages.md) · 31 December 2026 · [Validation results](items/015-validate-incoming-live-messages.md#validation-results). Independent on both layers. Overhead retest pending.
 
+✅ [Item 016 — Broadcast through bounded queues](items/016-broadcast-through-bounded-queues.md) · 31 December 2026 · [Broadcast verification](items/016-broadcast-through-bounded-queues.md#validation-results). Independent on ordering retest. Passed overflow retest after review.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

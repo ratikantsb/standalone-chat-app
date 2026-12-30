@@ -1,4 +1,4 @@
-# Proposed WebSocket events for live exchange
+# WebSocket events for live exchange
 
 [Item 012](../aide/items/012-define-versioned-websocket-events.md) defines a future protocol. The [HTTP baseline](send-and-poll.md) remains available separately. Use synthetic text, two browser profiles and one loopback worker. No accounts, history, durable storage, retries or replay.
 
@@ -18,19 +18,19 @@ sequenceDiagram
     else Allowed Origin
         S-->>P: HTTP 101 Switching Protocols (open)
         S->>S: Register socket under a fresh opaque ID
-        Note over P,S: Validate sends while open
+        Note over P,S: Validate sends and broadcast while open
         P->>S: Close 1000 (closing)
         S-->>P: Close 1000 (closed after transport shutdown)
     end
 ```
 
-[Item 014](../aide/items/014-track-active-connections.md#validation-results) tracks each accepted socket under a worker-local UUID4. Rejections never enter the registry. On handler exit, including failure, the worker removes that entry in a finally block. A second worker would have a separate registry. The remaining event and broadcast behavior below is proposed.
+[Item 014](../aide/items/014-track-active-connections.md#validation-results) tracks each accepted socket under a worker-local UUID4. Rejections never enter the registry. On handler exit, including failure, the worker removes that entry in a finally block. A second worker would have a separate registry. Browser rendering remains proposed.
 
 Only the initiating profile participates. For a server-initiated close reverse the Close arrows. Stop accepting sends and remove the socket from future broadcasts on entering closing. Discard unsent queued events for that peer. Abrupt transport loss may skip both Close frames. The other peer stays open.
 
 ## Limits and validation order
 
-[Item 015](../aide/items/015-validate-incoming-live-messages.md#validation-results) implements inbound validation and errors. Valid sends increment a worker-local counter without storage, acknowledgement or broadcast. Chat delivery and ordering remain proposed.
+[Item 015](../aide/items/015-validate-incoming-live-messages.md#validation-results) implements inbound validation and errors. [Item 016](../aide/items/016-broadcast-through-bounded-queues.md#validation-results) uses the accepted count as the broadcast sequence. Each peer has 16 waiting slots shared by chat and error events plus one write in flight. A full queue on enqueue removes that peer immediately, cancels its writer and initiates Close 1013.
 
 Use this PowerShell command for live validation. Omitting the size and compression options leaves only the application check at 8192 bytes, after transport buffering.
 

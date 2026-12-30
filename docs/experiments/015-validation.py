@@ -23,6 +23,10 @@ with open_peer() as b:
     with open_peer() as a:
         a.send(valid.ljust(8192))
         a.send([valid, " " * (8192 - len(valid))])
+        for _ in range(2):
+            chat = json.loads(a.recv(timeout=3))
+            assert chat["type"] == "chat" and chat["text"] == "secret-015"
+            assert json.loads(b.recv(timeout=3)) == chat
         for raw, code in [
             ("secret-015{", "invalid_json"),
             (valid.replace('"v":1', '"v":2'), "unsupported_version"),
@@ -49,4 +53,4 @@ with open_peer() as b:
             else:
                 raise AssertionError("expected close")
     silent(b)
-    print("No peer messages")
+    print("Two valid broadcasts, no rejected broadcasts")

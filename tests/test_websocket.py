@@ -55,14 +55,14 @@ def test_registry_cleanup_on_disconnect_and_handler_failure(monkeypatch):
         assert not connections
         with pytest.raises(RuntimeError, match="forced handler failure"):
             with client.websocket_connect("/ws", headers=headers) as b:
-                (b_id, b_socket), = connections.items()
+                (b_id, b_peer), = connections.items()
                 with client.websocket_connect("/ws", headers=headers):
                     assert len(connections) == 2
                     assert all(UUID(key).version == 4 for key in connections)
-                    assert len({id(socket) for socket in connections.values()}) == 2
+                    assert len({id(peer.socket) for peer in connections.values()}) == 2
 
-                assert connections == {b_id: b_socket}
-                monkeypatch.setattr(b_socket, "close", fail_close)
+                assert connections == {b_id: b_peer}
+                monkeypatch.setattr(b_peer.socket, "close", fail_close)
                 b.send_bytes(b"test")
                 assert failed.wait(timeout=2)
         assert not connections
