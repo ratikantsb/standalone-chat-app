@@ -78,6 +78,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 017 — Detect and clean up stale sockets](items/017-detect-and-clean-up-stale-sockets.md) · 31 December 2026 · [Cleanup timings](items/017-detect-and-clean-up-stale-sockets.md#validation-results). Silent loss identified. Passed heartbeat timing retest after review.
 
+✅ [Item 018 — Exchange live text in two browser profiles](items/018-exchange-live-text.md) · 31 December 2026 · [Two-profile results](items/018-exchange-live-text.md#validation-results). Learning review pending.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

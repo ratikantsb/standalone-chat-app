@@ -310,10 +310,11 @@ def home() -> str:
     <main>
         <small>LOCAL ROOM</small>
         <h1>Standalone Chat</h1>
+        <p><a id="switch-mode" href="/?mode=live">Switch to live chat</a></p>
         <section aria-label="Room messages">
             <div class="row">
                 <span id="poll-status" role="status">Loading messages…</span>
-                <div>
+                <div id="poll-controls">
                     <label for="interval">Check every</label>
                     <select id="interval">
                         <option value="1000">1 second</option>
@@ -344,6 +345,8 @@ def home() -> str:
         const button = form.querySelector("button");
         const count = document.querySelector("#count");
         const feedback = document.querySelector("#status");
+        const live = new URLSearchParams(location.search).get("mode") === "live";
+        let socket;
 
         function updateCount() {
             const length = Array.from(draft.value).length;
@@ -360,6 +363,26 @@ def home() -> str:
         form.addEventListener("submit", async event => {
             event.preventDefault();
             if (button.disabled) return;
+            if (live) {
+                if (socket.readyState !== WebSocket.OPEN) {
+                    show("Not sent. Live chat is offline.", true);
+                    return;
+                }
+                if (!draft.value.trim() || Array.from(draft.value).length > 500) {
+                    show("Not sent. Enter 1–500 characters including non-space text.", true);
+                    return;
+                }
+                try {
+                    socket.send(JSON.stringify({v: 1, type: "send", text: draft.value}));
+                    draft.value = "";
+                    updateCount();
+                    show("");
+                    draft.focus();
+                } catch {
+                    show("Send failed. Check your connection.", true);
+                }
+                return;
+            }
             button.disabled = true;
             draft.readOnly = true;
             show("Sending…");
@@ -403,6 +426,44 @@ def home() -> str:
         let pending = false;
         let timer;
 
+        function messageRow(id, message) {
+            const row = document.createElement("li");
+            row.dataset.id = id;
+            const text = document.createElement("span");
+            text.textContent = message;
+            row.append(text);
+            return row;
+        }
+
+        function connectLive() {
+            const link = document.querySelector("#switch-mode");
+            link.href = "/";
+            link.textContent = "Switch to polling";
+            document.querySelector("#poll-controls").hidden = true;
+            pollStatus.textContent = "Live · Connecting…";
+            button.disabled = true;
+            socket = new WebSocket("ws://" + location.host + "/ws");
+            socket.onopen = () => {
+                pollStatus.textContent = "Live · Connected";
+                button.disabled = false;
+            };
+            socket.onmessage = event => {
+                const data = JSON.parse(event.data);
+                if (data.type === "error") {
+                    show("Send rejected: " + data.code, true);
+                } else if (data.type === "chat") {
+                    list.append(messageRow(data.seq, data.text));
+                    list.scrollTop = list.scrollHeight;
+                }
+            };
+            socket.onclose = () => {
+                button.disabled = true;
+                pollStatus.textContent = "Live · Disconnected";
+                pollStatus.classList.add("error");
+                warning.textContent = "Recent sends may be unconfirmed. Reload to reconnect. Live messages are not saved.";
+            };
+        }
+
         function render({messages, next_after}) {
             if (!Array.isArray(messages) || !Number.isSafeInteger(next_after)) {
                 throw new Error("Invalid poll response");
@@ -420,12 +481,7 @@ def home() -> str:
                 if ((!snapshot || latest > 0) && id !== latest + 1) {
                     throw new Error("Missing message");
                 }
-                const row = document.createElement("li");
-                row.dataset.id = id;
-                const text = document.createElement("span");
-                text.textContent = message;
-                row.append(text);
-                batch.append(row);
+                batch.append(messageRow(id, message));
                 latest = id;
             }
             if (latest !== next_after) throw new Error("Inconsistent cursor");
@@ -478,13 +534,17 @@ def home() -> str:
             }
         }
 
-        interval.addEventListener("change", schedule);
-        recover.addEventListener("click", () => {
-            recover.hidden = true;
-            snapshot = true;
+        if (live) {
+            connectLive();
+        } else {
+            interval.addEventListener("change", schedule);
+            recover.addEventListener("click", () => {
+                recover.hidden = true;
+                snapshot = true;
+                poll();
+            });
             poll();
-        });
-        poll();
+        }
     </script>
 </body>
 </html>"""

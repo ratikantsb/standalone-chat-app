@@ -116,6 +116,8 @@ POLL = "/message/fetch-new/"
 
 def test_home_has_room_and_poll_controls():
     page = client.get("/").text
+    assert 'href="/?mode=live"' in page
+    assert 'id="poll-controls"' in page
     assert '<ol id="messages"' in page
     assert '<label for="interval">' in page
     assert '<option value="2000" selected>' in page
