@@ -2,3 +2,5 @@
 .venv-repro/
 __pycache__/
 .pytest_cache/
+/accounts.sqlite3
+/accounts.sqlite3-*

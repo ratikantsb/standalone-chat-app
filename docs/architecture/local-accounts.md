@@ -15,6 +15,18 @@ flowchart LR
 
 Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. Its only route is GET / (200 HTML). Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
 
+## SQLite account store
+
+Starting accounts:app initializes `accounts.sqlite3` beside accounts.py. The shared-room application never opens it. The directory must be writable. The database and journal files are ignored by Git. Startup creates the accounts table if absent and leaves existing records intact. Schema migrations are outside this initial version.
+
+| Column | Rule |
+|---|---|
+| account_id | Text primary key generated as UUID4 hex on insertion. Use this stable ID for later references. |
+| handle | Unique canonical text. Accept 3–32 ASCII letters, digits or underscores. Lowercase before insertion. Reject whitespace, punctuation other than underscore and non-ASCII input without trimming. |
+| password_hash | Required nonempty text for the caller's encoded hash. The store neither hashes nor verifies passwords. Registration in 024 must supply the encoded value. |
+
+The [store](../../account_store.py) opens and closes a connection per operation. A parameterized insert returns the new ID after commit or None for an existing canonical handle. Other database errors propagate. Alice and ALICE both map to alice. A conflicting insert leaves the original ID and hash unchanged. See [023](../aide/items/023-create-sqlite-account-store.md) for disposable-file checks.
+
 ## Planned account contract
 
 The following paths remain unavailable in 022. Use synthetic data on loopback. Treat browser fields, cookies and socket frames as untrusted. Check cross-site requests before changing state. Check the socket Origin against the exact page origin and verify the session separately. Resolve identity server-side and check permissions for every protected operation.

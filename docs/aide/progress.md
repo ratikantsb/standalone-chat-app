@@ -108,6 +108,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 022 — Isolate the account application from the shared room](items/022-isolate-account-application.md) · 1 January 2027 · [Loopback results](items/022-isolate-account-application.md#validation-results) · [Route contract](../architecture/local-accounts.md). [Learning review](items/022-isolate-account-application.md#learning-review) independent on Origin versus identity, with hints on route isolation.
 
+✅ [Item 023 — Create the SQLite account store](items/023-create-sqlite-account-store.md) · 1 January 2027 · [Store verification](items/023-create-sqlite-account-store.md#validation-results) · [Competing writes](items/023-create-sqlite-account-store.md#learning-review) reviewed with hints.
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.

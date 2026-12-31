@@ -1,8 +1,29 @@
+import sqlite3
+from contextlib import closing
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from accounts import app
+
+
+@pytest.fixture(autouse=True)
+def database(tmp_path, monkeypatch):
+    path = tmp_path / "accounts.sqlite3"
+    monkeypatch.setattr("accounts.DATABASE", path)
+    return path
+
+
+def test_startup_creates_empty_store(database):
+    with TestClient(app) as client:
+        assert client.post("/accounts").status_code == 404
+        assert database.is_file()
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute("SELECT name FROM sqlite_schema WHERE type='table'").fetchall() == [
+                ("accounts",)
+            ]
+            assert db.execute("SELECT count(*) FROM accounts").fetchone() == (0,)
 
 
 def test_account_landing_ignores_room_mode():

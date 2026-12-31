@@ -1,9 +1,24 @@
 """Local account application. The shared-room lab runs separately as main:app."""
 
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-app = FastAPI(openapi_url=None)
+from account_store import initialize
+
+DATABASE = Path(__file__).with_name("accounts.sqlite3")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await asyncio.to_thread(initialize, DATABASE)
+    yield
+
+
+app = FastAPI(openapi_url=None, lifespan=lifespan)
 
 
 @app.get("/", response_class=HTMLResponse)
