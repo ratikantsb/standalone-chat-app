@@ -104,6 +104,8 @@ Push text between two connected profiles without polling.
 
 Let two people sign in separately and find a known handle.
 
+✅ [Item 021 — Verify the live baseline before adding accounts](items/021-verify-live-baseline.md) · 1 January 2027 · [Stage 2 evidence](items/021-verify-live-baseline.md#stage-2-reconciliation) · [Learning retest](items/021-verify-live-baseline.md#learning-retest). Independently identified polling delay, chunking costs and idle Pings. Reviewed heartbeat scheduling and delivery guarantees with hints.
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.
