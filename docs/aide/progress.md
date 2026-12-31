@@ -80,6 +80,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 018 — Exchange live text in two browser profiles](items/018-exchange-live-text.md) · 31 December 2026 · [Two-profile results](items/018-exchange-live-text.md#validation-results). Learning review pending.
 
+✅ [Item 019 — Measure slow-reader isolation](items/019-measure-slow-reader-isolation.md) · 31 December 2026 · [Matched trials](items/019-measure-slow-reader-isolation.md#validation-results). Learning review pending.
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.
