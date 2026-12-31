@@ -106,6 +106,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 021 — Verify the live baseline before adding accounts](items/021-verify-live-baseline.md) · 1 January 2027 · [Stage 2 evidence](items/021-verify-live-baseline.md#stage-2-reconciliation) · [Learning retest](items/021-verify-live-baseline.md#learning-retest). Independently identified polling delay, chunking costs and idle Pings. Reviewed heartbeat scheduling and delivery guarantees with hints.
 
+✅ [Item 022 — Isolate the account application from the shared room](items/022-isolate-account-application.md) · 1 January 2027 · [Loopback results](items/022-isolate-account-application.md#validation-results) · [Route contract](../architecture/local-accounts.md). [Learning review](items/022-isolate-account-application.md#learning-review) independent on Origin versus identity, with hints on route isolation.
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.
