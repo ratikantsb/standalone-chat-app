@@ -7,6 +7,8 @@ const path = require("node:path");
 const {setTimeout: wait} = require("node:timers/promises");
 
 const base = "http://127.0.0.1:8000/";
+const useLive = process.argv.includes("--live");
+const roomUrl = useLive ? base + "?mode=live" : base;
 const duration = 10000;
 const offsets = [350, 2010, 3300, 5250, 7300];
 const browsers = [];
@@ -17,7 +19,7 @@ async function openReader(index) {
     const child = spawn(path.join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"), [
         "--user-data-dir=" + directory, "--no-first-run", "--no-default-browser-check",
         "--disable-background-networking", "--remote-debugging-pipe",
-        "--window-size=540,660", "--window-position=" + index * 550 + ",0", "--new-window", base
+        "--window-size=540,660", "--window-position=" + index * 550 + ",0", "--new-window", roomUrl
     ], {stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"]});
     const requests = new Map();
     let buffer = "", sequence = 0;
@@ -47,7 +49,7 @@ async function openReader(index) {
     let page;
     for (let i = 0; i < 80 && !page; i++) {
         await wait(100);
-        page = (await call("Target.getTargets")).targetInfos.find(t => t.type === "page" && t.url === base);
+        page = (await call("Target.getTargets")).targetInfos.find(t => t.type === "page" && t.url === roomUrl);
     }
     assert(page, "Chrome did not load the local room");
     const {windowId} = await call("Browser.getWindowForTarget", {targetId: page.targetId});
@@ -89,8 +91,10 @@ function observe() {
 }
 
 function scheduleTrial(index, start, ms, messages) {
-    interval.value = String(ms);
-    interval.dispatchEvent(new Event("change"));
+    if (ms) {
+        interval.value = String(ms);
+        interval.dispatchEvent(new Event("change"));
+    }
     messages.forEach(({text, offset}, i) => {
         if (i % 2 !== index) return;
         setTimeout(() => {
@@ -101,25 +105,26 @@ function scheduleTrial(index, start, ms, messages) {
     });
 }
 
-function collect() {
+function collect(liveMode) {
     const reads = performance.getEntriesByType("resource")
-        .filter(r => r.name.includes("/message/fetch-new/?after="))
+        .filter(r => r.name.includes(liveMode ? "/message/" : "/message/fetch-new/?after="))
         .map(r => [performance.timeOrigin + r.startTime, performance.timeOrigin + r.responseEnd, r.responseStatus]);
     return {...trace, reads, hidden: trace.hidden || document.hidden};
 }
 
 async function main() {
     const snapshot = async () => (await fetch(base + "message/fetch-new/")).json();
-    assert.deepEqual(await snapshot(), {messages: [], next_after: 0});
+    if (!useLive) assert.deepEqual(await snapshot(), {messages: [], next_after: 0});
     assert.equal((await fetch(base)).status, 200);
     assert.equal((await fetch(base + "missing")).status, 404);
     const readers = [await openReader(0), await openReader(1)];
     const both = expr => Promise.all(readers.map(run => run(expr)));
+    const loading = useLive ? "socket.readyState !== WebSocket.OPEN" : "snapshot";
     for (let i = 0; i < 8; i++) {
         await wait(1000);
-        if ((await both("!document.hidden && !snapshot && cursor === 0")).every(Boolean)) break;
+        if ((await both(`!document.hidden && !(${loading}) && cursor === 0`)).every(Boolean)) break;
     }
-    const ready = await both("[document.visibilityState, snapshot, cursor, screenX, screenY, outerWidth, screen.availWidth]");
+    const ready = await both(`[document.visibilityState, ${loading}, cursor, screenX, screenY, outerWidth, screen.availWidth]`);
     console.error(ready);
     assert(ready.every(([state, loading, id]) => state === "visible" && !loading && id === 0));
     const profiles = await both("(" + observe + ")()");
@@ -133,9 +138,9 @@ async function main() {
             const messages = active ? offsets.map((offset, i) => ({text: "T" + number + "-" + i, offset})) : [];
             const start = Date.now() + 300;
             await Promise.all(readers.map((run, index) => run("(" + scheduleTrial + ")(" +
-                [index, start, ms, JSON.stringify(messages)].join(",") + ")")));
+                [index, start, useLive ? 0 : ms, JSON.stringify(messages)].join(",") + ")")));
             await wait(start + duration + 250 - Date.now());
-            const data = await both("(" + collect + ")()");
+            const data = await both("(" + collect + ")(" + useLive + ")");
             const relative = t => Math.round((t - start) * 10) / 10;
             const polls = data.map(d => d.reads.filter(([t]) => t >= start && t < start + duration)
                 .map(([a, b, status]) => [relative(a), relative(b), status]));
@@ -148,10 +153,20 @@ async function main() {
             const hidden = data.some(d => d.hidden);
             console.log(JSON.stringify({number, ms, active, start, hidden, polls, pairs}));
             assert(!hidden, "A reader became hidden");
-            assert(polls.every(p => p.length && p.every(r => r[2] === 200)));
+            if (useLive) {
+                assert(data.every(d => !d.reads.length && d.rows.length === sent + pairs.length));
+                assert(pairs.every(p => p.rendered.length === 1));
+                assert((await both("socket.readyState === WebSocket.OPEN")).every(Boolean));
+            } else {
+                assert(polls.every(p => p.length && p.every(r => r[2] === 200)));
+            }
             assert(pairs.every(p => p.sent !== null && Math.abs(p.sent - p.offset) < 100));
             sent += pairs.length;
         }
+    }
+    if (useLive) {
+        console.log(JSON.stringify({mode: "live", sent, counts: await both("list.children.length")}));
+        return;
     }
     const room = await snapshot();
     assert.equal(room.next_after, sent);

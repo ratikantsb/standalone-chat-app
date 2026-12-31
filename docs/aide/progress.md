@@ -82,6 +82,8 @@ Push text between two connected profiles without polling.
 
 ✅ [Item 019 — Measure slow-reader isolation](items/019-measure-slow-reader-isolation.md) · 31 December 2026 · [Matched trials](items/019-measure-slow-reader-isolation.md#validation-results). Learning review pending.
 
+✅ [Item 020 — Compare scheduling and delivery delay](items/020-compare-scheduling-and-delivery-delay.md) · 1 January 2027 · [Results and replay](../experiments/020-live.md) · [Failed trials and limits](../experiments/020-live.md#failed-trials-and-limits) · [Learning ratings](items/020-compare-scheduling-and-delivery-delay.md#learning-ratings).
+
 **Deliverables**
 
 - [ ] Keep the polling baseline reproducible. Add versioned WebSocket events, origin checks and an in-process registry.

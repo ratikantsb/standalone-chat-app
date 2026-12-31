@@ -1,6 +1,6 @@
 # WebSocket events for live exchange
 
-[Item 012](../aide/items/012-define-versioned-websocket-events.md) defines a future protocol. The [HTTP baseline](send-and-poll.md) remains available separately. Use synthetic text, two browser profiles and one loopback worker. No accounts, history, durable storage, retries or replay.
+[Item 012](../aide/items/012-define-versioned-websocket-events.md) defines the v1 protocol. The [HTTP baseline](send-and-poll.md) remains available separately. Use synthetic text, two browser profiles and one loopback worker. No accounts, history, durable storage, retries or replay.
 
 ## Opening and closing
 
@@ -10,6 +10,8 @@
 sequenceDiagram
     participant P as A or B
     participant S as Server
+    P->>S: GET /?mode=live
+    S-->>P: HTML with polling disabled in live mode
     P->>S: GET /ws with Upgrade (connecting)
     alt Repeated Origin headers
         S-->>P: HTTP 400 from backend (closed)
@@ -24,7 +26,7 @@ sequenceDiagram
     end
 ```
 
-[Item 014](../aide/items/014-track-active-connections.md#validation-results) tracks each accepted socket under a worker-local UUID4. Rejections never enter the registry. On handler exit, including failure, the worker removes that entry in a finally block. A second worker would have a separate registry. Browser rendering remains proposed.
+[Item 014](../aide/items/014-track-active-connections.md#validation-results) tracks each accepted socket under a worker-local UUID4. Rejections never enter the registry. On handler exit, including failure, the worker removes that entry in a finally block. A second worker would have a separate registry. [Live mode](../experiments/020-live.md) selects the socket before the polling scheduler starts.
 
 Only the initiating profile participates. For a server-initiated close reverse the Close arrows. Stop accepting sends and remove the socket from future broadcasts on entering closing. Discard unsent queued events for that peer. Abrupt transport loss may skip both Close frames. The other peer stays open.
 
@@ -97,10 +99,13 @@ sequenceDiagram
     Note over A,B: Both open throughout either case
     A->>S: send
     alt v equals 1
-        par Sender echo
+        S->>S: Allocate sequence and enqueue both copies
+        par Sender writer
             S-->>A: chat seq 1
-        and Peer copy
+            A->>A: Insert echo as text
+        and Peer writer
             S-->>B: chat seq 1
+            B->>B: Insert text and observe DOM timestamp
         end
     else v equals 2
         S-->>A: error unsupported_version
@@ -143,4 +148,4 @@ Count inbound events after upgrade, excluding unrelated heartbeats.
 | Unsupported | A | 0 | 1 | 0 | 0 | Open |
 | Unsupported | B | 0 | 0 | 0 | 0 | Open |
 
-If B disconnects after the server write and before rendering, B adds zero rows and ends closed. A still gets one echo and remains open. A completed write establishes only local acceptance by the server's socket stack. B's receipt is unknown without a client message-handler trace or application acknowledgement for that sequence. Check the visible DOM for rendering. Persistence would require a durable commit and a read after restart. This proposal provides neither storage nor recovery of missed rows.
+If B disconnects after the server write and before rendering, B adds zero rows and ends closed. A still gets one echo and remains open. A completed write establishes only local acceptance by the server's socket stack. B's receipt is unknown without a client message-handler trace or application acknowledgement for that sequence. Check the visible DOM for rendering. Persistence would require a durable commit and a read after restart. Live mode provides neither storage nor recovery of missed rows.
