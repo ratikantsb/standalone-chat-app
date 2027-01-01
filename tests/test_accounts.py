@@ -237,7 +237,10 @@ def test_account_landing_ignores_room_mode():
         assert page.headers["content-type"].startswith("text/html")
         assert "<h1>Local accounts</h1>" in page.text
         assert client.get("/?mode=live").text == page.text
-        assert "<form" not in page.text and "<script" not in page.text
+        assert 'id="credentials"' in page.text and 'id="lookup"' in page.text
+        assert 'type="password"' in page.text
+        assert "innerHTML" not in page.text
+        assert "/message/" not in page.text
         assert not hasattr(app.state, "room")
 
 

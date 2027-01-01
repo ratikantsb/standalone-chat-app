@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local accounts · Standalone Chat</title>
+<style>
+    * { box-sizing: border-box }
+    [hidden] { display: none }
+    body { margin: 0; color: #163932; background: #eff6f3; font: 1rem/1.5 system-ui, sans-serif }
+    main { max-width: 30rem; margin: clamp(2rem, 10vh, 7rem) auto; padding: 0 1rem }
+    header, .row { display: flex; align-items: center; gap: .8rem }
+    header { font-size: .8rem; font-weight: 750; letter-spacing: .12em; color: #106958 }
+    h1 { font-size: clamp(2rem, 8vw, 2.7rem); letter-spacing: -.05em; margin: .35rem 0 1.3rem }
+    article { background: white; padding: clamp(1rem, 5vw, 2rem); border-radius: 1.25rem;
+              box-shadow: 0 10px 36px #1538320b; border: 1px solid #d6e4df }
+    h2 { margin: 0; font-size: 1.35rem }
+    label { display: block; margin-top: 1.2rem; font-weight: 600 }
+    small { display: block; color: #49655e; margin-top: .25rem }
+    input, button { padding: .75rem; border-radius: .65rem; font: inherit }
+    input { width: 100%; margin-top: .45rem; border: 1px solid #91aba3; color: inherit }
+    button { cursor: pointer; font-weight: 650; color: #096654; background: transparent; border: 0 }
+    button[type=submit] { width: 100%; background: #096654; color: white; margin-top: 1.4rem }
+    button:hover { text-decoration: underline }
+    button:disabled { opacity: .6 }
+    :focus-visible { outline: 3px solid #cc810e; outline-offset: 2px }
+    .row { justify-content: space-between; flex-wrap: wrap }
+    #switch { display: block; margin: .55rem auto 0 }
+    #selected { padding: 1rem; background: #e3f5ec; border-radius: .7rem; margin-top: 1rem }
+    strong { display: block; overflow-wrap: anywhere; font-size: 1.2rem }
+    #status { color: #854014; margin: 1rem 0 0 }
+    #status:empty { margin: 0 }
+</style>
+<main>
+    <header>
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <path fill="#83cfac" d="M11 12h20v18l-6-4H11z"/>
+            <path fill="currentColor" d="M1 2h24v18H8l-7 5z"/>
+            <path stroke="white" stroke-width="2" d="M6 9h14M6 13h9"/>
+        </svg>
+        STANDALONE CHAT
+    </header>
+    <h1>Local accounts</h1>
+    <article>
+        <form id="credentials" method="post" hidden>
+            <h2 id="title">Sign in</h2>
+            <label for="handle">Handle</label>
+            <small id="rules">3–32 letters (A–Z), numbers or underscores</small>
+            <input id="handle" autocomplete="username" aria-describedby="rules" required pattern="[a-zA-Z0-9_]{3,32}">
+            <label for="password">Password</label>
+            <small id="length" hidden>15–128 characters</small>
+            <input type="password" id="password" required autocomplete="current-password" aria-describedby="length">
+            <button type="submit" id="submit">Sign in</button>
+            <button type="button" id="switch">Create an account</button>
+        </form>
+        <section id="account" hidden>
+            <div class="row"><h2>Find a peer</h2><button id="logout">Sign out</button></div>
+            <form id="lookup">
+                <label for="peer">Exact handle</label>
+                <input id="peer" required autocomplete="off" pattern="[a-zA-Z0-9_]{3,32}">
+                <button type="submit">Select peer</button>
+            </form>
+            <div id="selected" hidden><small>Selected peer</small><strong id="name"></strong></div>
+        </section>
+        <p id="status" role="status">Checking session…</p>
+        <noscript>Enable JavaScript to use local accounts.</noscript>
+    </article>
+</main>
+<script>
+    const byId = id => document.getElementById(id);
+    const statusLine = byId("status");
+    const password = byId("password");
+    let creating = false;
+    let identity = null;
+    let busy = false;
+
+    function mode(register) {
+        creating = register;
+        password.value = "";
+        password.autocomplete = register ? "new-password" : "current-password";
+        byId("length").hidden = !register;
+        byId("title").textContent = byId("submit").textContent = register ? "Create account" : "Sign in";
+        byId("switch").textContent = register ? "Back to sign in" : "Create an account";
+        statusLine.textContent = "";
+    }
+
+    function clearPeer() {
+        byId("selected").hidden = true;
+        byId("name").textContent = "";
+        statusLine.textContent = "";
+    }
+
+    function showSession(id, message = "") {
+        identity = id;
+        byId("credentials").reset();
+        byId("lookup").reset();
+        mode(false);
+        clearPeer();
+        byId("credentials").hidden = Boolean(id);
+        byId("account").hidden = !id;
+        statusLine.textContent = message;
+    }
+
+    async function run(action) {
+        if (busy) return;
+        busy = true;
+        const buttons = document.querySelectorAll("button");
+        buttons.forEach(button => button.disabled = true);
+        try {
+            await action();
+        } catch {
+            if (byId("credentials").hidden && !identity) showSession(null);
+            statusLine.textContent = "Could not reach the account service. Try again.";
+        } finally {
+            busy = false;
+            buttons.forEach(button => button.disabled = false);
+        }
+    }
+
+    function expired() {
+        showSession(null, "Your session expired. Sign in again.");
+    }
+
+    async function refresh() {
+        const result = await fetch("/session");
+        if (result.status === 401) return identity ? expired() : showSession(null);
+        if (!result.ok) throw new Error();
+        const {account_id} = await result.json();
+        if (account_id !== identity) showSession(account_id);
+    }
+
+    byId("switch").onclick = () => mode(!creating);
+    byId("credentials").onsubmit = event => {
+        event.preventDefault();
+        run(async () => {
+            const body = JSON.stringify({handle: byId("handle").value, password: password.value});
+            password.value = "";
+            statusLine.textContent = "";
+            const result = await fetch(creating ? "/accounts" : "/session", {
+                method: "POST", headers: {"Content-Type": "application/json"}, body
+            });
+            if (result.status === 409) statusLine.textContent = "That handle is taken.";
+            else if (result.status === 401 || (!creating && result.status === 422))
+                statusLine.textContent = "Invalid handle or password.";
+            else if (result.status === 422)
+                statusLine.textContent = "Use 15–128 characters with at least one non-space character.";
+            else if (!result.ok) throw new Error();
+            else if (creating) {
+                mode(false);
+                statusLine.textContent = "Account created. Sign in with your password.";
+                password.focus();
+            } else showSession((await result.json()).account_id);
+        });
+    };
+
+    byId("peer").oninput = clearPeer;
+    byId("lookup").onsubmit = event => {
+        event.preventDefault();
+        run(async () => {
+            clearPeer();
+            const handle = byId("peer").value;
+            const result = await fetch("/accounts/lookup?" + new URLSearchParams({handle}));
+            if (result.status === 401) return expired();
+            if (byId("peer").value !== handle) return;
+            if (result.status === 404) {
+                statusLine.textContent = "No other account matches that handle.";
+                return;
+            }
+            if (!result.ok) throw new Error();
+            const peer = await result.json();
+            if (byId("peer").value !== handle) return;
+            byId("name").textContent = "@" + peer.handle;
+            byId("selected").hidden = false;
+        });
+    };
+
+    byId("logout").onclick = () => run(async () => {
+        const result = await fetch("/session", {method: "DELETE"});
+        if (result.status === 401) return expired();
+        if (!result.ok) throw new Error();
+        showSession(null, "Signed out.");
+    });
+
+    run(refresh);
+    setInterval(() => { if (identity) run(refresh); }, 10000);
+</script>
+</html>

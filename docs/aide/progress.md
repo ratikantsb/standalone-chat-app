@@ -120,6 +120,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 028 — Close every session socket on logout and expiry](items/028-close-session-sockets.md) · 1 January 2027 · [Logout and expiry trials](items/028-close-session-sockets.md#validation-results).
 
+✅ [Item 029 — Use local accounts in two browser profiles](items/029-browser-accounts.md) · 2 January 2027 · [Two-profile checks](items/029-browser-accounts.md#validation-results).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.

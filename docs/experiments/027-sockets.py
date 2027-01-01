@@ -98,7 +98,7 @@ def session_trial(client, reason):
 
 def main(reason=None):
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("accounts.py", "account_store.py"):
+        for name in ("accounts.py", "account_store.py", "accounts.html"):
             shutil.copy(name, directory)
         target = "accounts:app"
         if reason == "expiry":
