@@ -118,6 +118,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 027 — Authenticate and bound account sockets](items/027-authenticate-and-bound-account-sockets.md) · 1 January 2027 · [Admission and cleanup checks](items/027-authenticate-and-bound-account-sockets.md#validation-results) · [Independent on per-account capacity](items/027-authenticate-and-bound-account-sockets.md#learning-review).
 
+✅ [Item 028 — Close every session socket on logout and expiry](items/028-close-session-sockets.md) · 1 January 2027 · [Logout and expiry trials](items/028-close-session-sockets.md#validation-results).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.

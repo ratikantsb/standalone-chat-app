@@ -23,6 +23,7 @@ COOKIE = "chat_session"
 SESSION_SECONDS = 1800
 MAX_SESSIONS = 256
 MAX_ACCOUNT_SOCKETS = 2
+SESSION_CHECK_SECONDS = 0.25
 hasher = PasswordHasher()
 
 
@@ -50,9 +51,13 @@ def unique_fields(pairs):
     return fields
 
 
-async def credential_input(request: Request) -> tuple[str, str]:
+def require_origin(request: Request) -> None:
     if request.headers.getlist("origin") != [ORIGIN]:
         raise HTTPException(403, "invalid_origin")
+
+
+async def credential_input(request: Request) -> tuple[str, str]:
+    require_origin(request)
     types = request.headers.getlist("content-type")
     if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "unsupported_media_type")
@@ -150,6 +155,16 @@ def require_account(request: Request) -> str:
     return account_id
 
 
+@app.delete("/session", status_code=204)
+async def sign_out(request: Request):
+    require_origin(request)
+    require_account(request)
+    del request.app.state.sessions[request.cookies[COOKIE]]
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="strict")
+    return response
+
+
 @app.websocket("/ws")
 async def account_socket(socket: WebSocket):
     if socket.headers.getlist("origin") != [ORIGIN]:
@@ -173,10 +188,17 @@ async def account_socket(socket: WebSocket):
     peers[key] = socket
     try:
         await socket.accept()
-        event = await socket.receive()
-        if event["type"] == "websocket.receive":
+        while session_account(state.sessions, token) == account_id:
+            try:
+                async with asyncio.timeout(SESSION_CHECK_SECONDS):
+                    event = await socket.receive()
+            except TimeoutError:
+                continue
+            if event["type"] == "websocket.disconnect":
+                return
             # No application messages are defined for the account build yet.
-            await socket.close(code=1008)
+            break
+        await socket.close(code=1008)
     finally:
         del peers[key]
         if not peers:

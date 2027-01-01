@@ -1,4 +1,5 @@
 import asyncio
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -50,6 +51,55 @@ def test_rejected_handshakes_never_reserve(client, monkeypatch):
     monkeypatch.setattr("accounts.monotonic", lambda: 1800)
     denied(client, current)
     assert not app.state.sockets
+
+
+def test_logout_requires_exact_origin(client):
+    _, token = sign_in(client)
+    for origins in ((), ("null",), ("https://example.org",), (ORIGIN, ORIGIN)):
+        result = client.delete("/session", headers=[("Origin", o) for o in origins])
+        assert result.status_code == 403
+        assert "set-cookie" not in result.headers
+        assert client.cookies[COOKIE] == token
+        assert client.get("/session").status_code == 200
+
+
+@pytest.mark.parametrize("reason", ["logout", "expiry", "rotation"])
+def test_idle_session_closure(client, monkeypatch, reason):
+    now = 0
+    monkeypatch.setattr("accounts.monotonic", lambda: now)
+    alice, token = sign_in(client)
+    client.cookies.clear()
+    now = 60
+    bob, other = sign_in(client, "bob")
+    client.cookies.clear()
+    client.cookies.set(COOKIE, token, domain="127.0.0.1", path="/")
+    headers = {"Origin": ORIGIN}
+    with connect(client, token) as a, connect(client, token) as b, connect(client, other):
+        registry = app.state.sockets
+        assert len(registry[alice][token]) == 2
+        if reason == "logout":
+            result = client.delete("/session", headers=headers)
+            assert result.status_code == 204 and not result.content
+            assert result.headers["cache-control"] == "no-store"
+            assert COOKIE not in client.cookies
+        elif reason == "expiry":
+            now = 1800
+        else:
+            assert sign_in(client, new=False)[0] == alice
+
+        deadline = time.monotonic() + 3
+        while alice in registry and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert set(registry) == {bob}
+        assert len(registry[bob][other]) == 1
+        for peer in (a, b):
+            assert peer.receive()["code"] == 1008
+        assert token not in app.state.sessions
+        client.cookies.clear()
+        headers["Cookie"] = f"{COOKIE}={token}"
+        assert client.get("/session", headers=headers).status_code == 401
+        assert client.delete("/session", headers=headers).status_code == 401
+        denied(client, token)
 
 
 def test_account_capacity_and_slot_reuse(client):

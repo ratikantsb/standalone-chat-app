@@ -3,6 +3,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from pathlib import Path
 
 import httpx
 from websockets.exceptions import ConnectionClosedError, InvalidStatus
@@ -64,12 +66,48 @@ def exercise(client):
     return [first, second, bob, stale]
 
 
-def main():
+def session_trial(client, reason):
+    def login(name):
+        data = {"handle": name, "password": PASSWORD}
+        client.cookies.clear()
+        assert client.post("/accounts", json=data).status_code == 201
+        result = client.post("/session", json=data)
+        assert result.status_code == 200
+        return result.cookies["chat_session"]
+
+    first = login("alice")
+    with open_socket(first) as a, open_socket(first) as b:
+        if reason == "expiry":
+            time.sleep(2)
+        other = login("bob")
+        with open_socket(other) as survivor:
+            replay = {"Cookie": f"chat_session={first}"}
+            if reason == "logout":
+                assert client.delete("/session", headers=replay).status_code == 204
+            for peer in (a, b):
+                try:
+                    peer.recv(timeout=6)
+                    raise AssertionError("Unexpected application data")
+                except ConnectionClosedError as exc:
+                    assert exc.rcvd and exc.rcvd.code == 1008
+            assert survivor.ping().wait(1)
+            assert client.get("/session", headers=replay).status_code == 401
+            denied(first)
+    return [first, other]
+
+
+def main(reason=None):
     with tempfile.TemporaryDirectory() as directory:
         for name in ("accounts.py", "account_store.py"):
             shutil.copy(name, directory)
+        target = "accounts:app"
+        if reason == "expiry":
+            Path(directory, "trial.py").write_text(
+                "import accounts\naccounts.SESSION_SECONDS = 5\napp = accounts.app\n"
+            )
+            target = "trial:app"
         worker = subprocess.Popen([
-            sys.executable, "-m", "uvicorn", "accounts:app", "--host", "127.0.0.1",
+            sys.executable, "-m", "uvicorn", target, "--host", "127.0.0.1",
             "--port", "8000", "--workers", "1", "--ws", "websockets-sansio",
             "--ws-max-size", "8192", "--ws-per-message-deflate", "false", "--no-access-log",
         ], cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -84,7 +122,7 @@ def main():
                 raise RuntimeError("Worker did not report readiness")
             with httpx.Client(base_url=ORIGIN, headers={"Origin": ORIGIN}, trust_env=False) as client:
                 assert client.get("/").status_code == 200
-                tokens = exercise(client)
+                tokens = session_trial(client, reason) if reason else exercise(client)
         finally:
             worker.terminate()
             logs = worker.communicate(timeout=5)[0]
@@ -93,8 +131,10 @@ def main():
         for marker in [*tokens, PASSWORD, "probe-027-frame", "$argon2id$"]:
             if marker.encode() in logs:
                 raise AssertionError("Sensitive marker in worker output")
-        print("Admission, isolation, slot reuse, Ping/Pong and diagnostic checks passed.")
+        print(f"{reason or 'admission'} socket and diagnostic checks passed.")
 
 
 if __name__ == "__main__":
     main()
+    main("logout")
+    main("expiry")

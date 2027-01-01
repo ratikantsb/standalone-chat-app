@@ -64,7 +64,7 @@ sequenceDiagram
     A-->>B: 200 account_id or 401 invalid_session
 ```
 
-GET /session derives the account ID from worker memory. Each successful login replaces only the presented token with 32 fresh random bytes encoded for cookies. Separate profiles retain their own sessions. The server checks a fixed 30-minute monotonic deadline. Reads never extend it. Expired entries are removed on access or successful authentication. Restart clears all sessions while SQLite keeps account IDs. The 256-entry cap bounds worker state. Logout and active socket closure are deferred to 028.
+GET /session derives the account ID from worker memory. Each successful login replaces only the presented token with 32 fresh random bytes encoded for cookies. Separate profiles retain their own sessions. The server checks a fixed 30-minute monotonic deadline. Reads never extend it. Expired entries are removed on access or successful authentication. Restart clears all sessions while SQLite keeps account IDs. The 256-entry cap bounds worker state.
 
 The host-only chat_session cookie uses Path=/, HttpOnly, SameSite=Strict and Max-Age=1800. Secure is off for plain HTTP at 127.0.0.1 only. Keep access logs disabled, use synthetic data and separate lab profiles. Require HTTPS and Secure before network exposure. See [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [MDN cookie attributes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
 
@@ -126,13 +126,15 @@ flowchart TD
     I --> G
 ```
 
-An application denial produces HTTP 403 under Uvicorn. A malformed handshake may fail earlier in the protocol backend. Capacity includes pending accepts. The single event loop checks the count and reserves a slot without yielding. The registry holds sockets grouped by account and session until handler cleanup. No application messages are supported. Ping and Pong remain transport controls. Item 027 checks expiry at admission only. Item 028 covers idle expiry and logout.
+An application denial produces HTTP 403 under Uvicorn. A malformed handshake may fail earlier in the protocol backend. Capacity includes pending accepts. The single event loop checks the count and reserves a slot without yielding. The registry holds sockets grouped by account and session until handler cleanup. No application messages are supported. Ping and Pong remain transport controls.
 
 Stop other workers and run `.venv\Scripts\python.exe docs/experiments/027-sockets.py` from the repository root with port 8000 free. The [probe](../experiments/027-sockets.py) starts one disposable worker and checks admission, independent accounts, slot reuse and diagnostic markers. Run `.venv\Scripts\python.exe -m pytest -q tests/test_account_sockets.py` for registry counts, duplicate Origins, expiry and forced lifecycle failures.
 
-## Planned account contract
+## Logout and idle session checks
 
-The following paths remain unavailable in 022. Use synthetic data on loopback. Treat browser fields, cookies and socket frames as untrusted. Check cross-site requests before changing state. Check the socket Origin against the exact page origin and verify the session separately. Resolve identity server-side and check permissions for every protected operation.
+DELETE /session requires a single Origin matching the account page (403 otherwise). It revokes the presented session immediately and expires the root-path HttpOnly SameSite=Strict cookie. Each accepted socket checks worker state every 250 ms while idle. On logout, rotation or expiry the handler closes with 1008 and releases its slot. The response does not wait for transport cleanup. Future message handlers must check validity before acting on frames.
+
+The socket probe above also starts fresh workers for logout and expiry. Only the disposable expiry worker uses a five-second lifetime. Both runs check two idle closes, replay denial and Ping/Pong on another session.
 
 | Item | Request | Success | Expected failures |
 |---|---|---|---|
