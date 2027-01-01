@@ -13,7 +13,7 @@ flowchart LR
 
 ## Current interface
 
-Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts and GET and POST /session. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
+Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts, GET /accounts/lookup and GET and POST /session. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
 
 ## SQLite account store
 
@@ -83,13 +83,36 @@ $replay.Cookies.SetCookies([uri]$base, $saved)
 Invoke-RestMethod "$base/session" -WebSession $replay
 ```
 
+## Exact peer lookup
+
+GET /accounts/lookup?handle=Bobby requires a live chat_session cookie. The worker checks the session before validating input and again after SQLite returns. Supply exactly one handle using the registration rules. The parameterized query selects only account_id and handle using equality on the normalized handle. The caller's account is excluded.
+
+| Result | HTTP response |
+|---|---|
+| Exact peer | 200 with only account_id and canonical handle |
+| Missing, expired or revoked session | 401 invalid_session |
+| Unknown handle, unmatched prefix or self | 404 peer_not_found |
+| Missing, malformed, repeated or extra query fields | 422 invalid_input |
+| Database failure | 503 lookup_unavailable |
+
+All lookup responses specify Cache-Control no-store. GET /accounts returns 405. Exact matches can confirm guessed handles to signed-in users. There is no directory, autocomplete or conversation access. Query strings can appear in request logs, so keep access logs disabled for this local lab.
+
+After the registration and sign-in examples above, use the signed-in Alice session in the same PowerShell window. On a fresh database the returned ID should match Bobby's registration.
+
+```powershell
+$peer = @{handle='Bobby'; password='synthetic-peer-example'} | ConvertTo-Json
+$created = Invoke-RestMethod -Method Post -Uri "$base/accounts" -Headers @{Origin=$base} -ContentType application/json -Body $peer
+$found = Invoke-RestMethod "$base/accounts/lookup?handle=BoBbY" -WebSession $browser
+$found.account_id -eq $created.account_id
+$found.handle -eq 'bobby'
+```
+
 ## Planned account contract
 
 The following paths remain unavailable in 022. Use synthetic data on loopback. Treat browser fields, cookies and socket frames as untrusted. Check cross-site requests before changing state. Check the socket Origin against the exact page origin and verify the session separately. Resolve identity server-side and check permissions for every protected operation.
 
 | Item | Request | Success | Expected failures |
 |---|---|---|---|
-| 026 | GET /accounts/lookup?handle=… | 200 minimal exact match | 401 invalid session, 404 unknown handle |
 | 027 | Upgrade /ws with session | 101 account socket | 403 before acceptance for invalid session or origin |
 | 028 | DELETE /session | 204 and close session sockets | 401 invalid session |
 

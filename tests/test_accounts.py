@@ -25,6 +25,62 @@ def registered():
 LOGIN = {"handle": "ALICE", "password": PASSWORD}
 
 
+def test_lookup_only_one_exact_peer(registered):
+    client, _ = registered
+    signup = client.post("/accounts", json=dict(LOGIN, handle="Bobby"))
+    assert signup.status_code == 201
+    assert client.post("/session", json=LOGIN).status_code == 200
+    result = client.get("/accounts/lookup?handle=BoBbY")
+    assert result.status_code == 200
+    assert result.json() == {"account_id": signup.json()["account_id"], "handle": "bobby"}
+    assert result.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in result.headers
+    assert client.get("/accounts").status_code == 405
+    for handle in ("bob", "missing", "b_bb_", "alice"):
+        response = client.get("/accounts/lookup", params={"handle": handle})
+        assert response.status_code == 404
+        assert response.json() == {"detail": "peer_not_found"}
+        assert response.headers["cache-control"] == "no-store"
+    for query in ("", "handle=", "handle=bo", "handle=bob*", "handle=bobby&handle=alice",
+                  "handle=bobby&limit=10", "handle=bob%25"):
+        response = client.get("/accounts/lookup?" + query)
+        assert response.status_code == 422
+        assert response.json() == {"detail": "invalid_input"}
+
+
+def test_lookup_requires_live_session(registered, monkeypatch):
+    client, _ = registered
+    url = "/accounts/lookup?handle=alice"
+    assert client.get("/accounts/lookup").status_code == 401
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers={"Cookie": "chat_session=unknown"}).status_code == 401
+    monkeypatch.setattr("accounts.monotonic", lambda: 0)
+    old = client.post("/session", json=LOGIN).cookies["chat_session"]
+    assert client.post("/session", json=LOGIN).status_code == 200
+    assert client.get(url, headers={"Cookie": f"chat_session={old}"}).status_code == 401
+    # The session expires between validation and returning the selected row.
+    ticks = iter([1799, 1800])
+    monkeypatch.setattr("accounts.monotonic", lambda: next(ticks))
+    monkeypatch.setattr("accounts.find_peer", lambda *args: ("private", "bobby"))
+    denied = client.get("/accounts/lookup?handle=bobby")
+    assert denied.status_code == 401
+    assert denied.json() == {"detail": "invalid_session"}
+    assert client.get(url).status_code == 401
+
+
+def test_lookup_storage_error_is_generic(registered, monkeypatch):
+    client, _ = registered
+    client.post("/session", json=LOGIN)
+
+    def unavailable(*args):
+        raise sqlite3.OperationalError("private diagnostic")
+
+    monkeypatch.setattr("accounts.find_peer", unavailable)
+    result = client.get("/accounts/lookup?handle=bobby")
+    assert result.status_code == 503
+    assert result.json() == {"detail": "lookup_unavailable"}
+
+
 def test_rotation_and_independent_profile(registered, caplog):
     client, identity = registered
     caplog.set_level(logging.INFO)

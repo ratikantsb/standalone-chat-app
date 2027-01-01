@@ -47,3 +47,11 @@ def credentials(path: Path, handle: str) -> tuple[str, str] | None:
             "SELECT account_id, password_hash FROM accounts WHERE handle = ?",
             (normalize_handle(handle),),
         ).fetchone()
+
+
+def find_peer(path: Path, handle: str, caller_id: str) -> tuple[str, str] | None:
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute(
+            "SELECT account_id, handle FROM accounts WHERE handle = ? AND account_id <> ?",
+            (handle, caller_id),
+        ).fetchone()

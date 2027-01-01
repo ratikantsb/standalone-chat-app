@@ -14,7 +14,7 @@ from argon2.exceptions import HashingError, InvalidHashError, VerificationError,
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
-from account_store import create_account, credentials, initialize, normalize_handle
+from account_store import create_account, credentials, find_peer, initialize, normalize_handle
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
 ORIGIN = "http://127.0.0.1:8000"
@@ -132,16 +132,43 @@ async def sign_in(request: Request, response: Response):
     return {"account_id": account_id}
 
 
-@app.get("/session")
-async def current_session(request: Request, response: Response):
+def require_account(request: Request) -> str:
     token = request.cookies.get(COOKIE)
     sessions = request.app.state.sessions
     session = sessions.get(token)
     if session is None or session[1] <= monotonic():
         sessions.pop(token, None)
         raise HTTPException(401, "invalid_session", headers={"Cache-Control": "no-store"})
+    return session[0]
+
+
+@app.get("/session")
+async def current_session(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
-    return {"account_id": session[0]}
+    return {"account_id": require_account(request)}
+
+
+@app.get("/accounts/lookup")
+async def lookup_peer(request: Request, response: Response):
+    caller_id = require_account(request)
+    headers = {"Cache-Control": "no-store"}
+    params = request.query_params
+    if set(params) != {"handle"} or len(params.getlist("handle")) != 1:
+        raise HTTPException(422, "invalid_input", headers=headers)
+    try:
+        handle = normalize_handle(params["handle"])
+    except ValueError:
+        raise HTTPException(422, "invalid_input", headers=headers) from None
+    try:
+        peer = await asyncio.to_thread(find_peer, DATABASE, handle, caller_id)
+    except sqlite3.Error:
+        raise HTTPException(503, "lookup_unavailable", headers=headers) from None
+    # A concurrent sign-in or expiry can invalidate the cookie during SQLite I/O.
+    require_account(request)
+    if peer is None:
+        raise HTTPException(404, "peer_not_found", headers=headers)
+    response.headers.update(headers)
+    return {"account_id": peer[0], "handle": peer[1]}
 
 
 @app.get("/", response_class=HTMLResponse)
