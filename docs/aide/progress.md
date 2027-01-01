@@ -112,6 +112,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 024 — Register accounts with protected passwords](items/024-register-accounts.md) · 1 January 2027 · [Measurements](items/024-register-accounts.md#decisions--trade-offs) · [Registration checks](items/024-register-accounts.md#validation-results). [Independent on salting and verification](items/024-register-accounts.md#learning-review).
 
+✅ [Item 025 — Sign in and rotate revocable sessions](items/025-sign-in-and-rotate-sessions.md) · 1 January 2027 · [Session checks](items/025-sign-in-and-rotate-sessions.md#validation-results) · [Cookie policy](../architecture/local-accounts.md#sign-in-and-session-checks). [Replay and stable identity reviewed with hints](items/025-sign-in-and-rotate-sessions.md#learning-review).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.

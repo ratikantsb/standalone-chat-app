@@ -2,29 +2,39 @@
 
 import asyncio
 import json
+import secrets
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 from anyio import CapacityLimiter, to_thread
 from argon2 import PasswordHasher
-from argon2.exceptions import HashingError
-from fastapi import FastAPI, HTTPException, Request
+from argon2.exceptions import HashingError, InvalidHashError, VerificationError, VerifyMismatchError
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
-from account_store import create_account, initialize, normalize_handle
+from account_store import create_account, credentials, initialize, normalize_handle
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
 ORIGIN = "http://127.0.0.1:8000"
 MAX_BODY = 4096
+COOKIE = "chat_session"
+SESSION_SECONDS = 1800
+MAX_SESSIONS = 256
 hasher = PasswordHasher()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await asyncio.to_thread(initialize, DATABASE)
-    app.state.registration_limit = CapacityLimiter(2)
-    yield
+    app.state.password_limit = CapacityLimiter(2)
+    app.state.dummy_hash = await asyncio.to_thread(hasher.hash, secrets.token_urlsafe(32))
+    app.state.sessions = {}
+    try:
+        yield
+    finally:
+        app.state.sessions.clear()
 
 
 app = FastAPI(openapi_url=None, lifespan=lifespan)
@@ -37,7 +47,7 @@ def unique_fields(pairs):
     return fields
 
 
-async def registration_input(request: Request) -> tuple[str, str]:
+async def credential_input(request: Request) -> tuple[str, str]:
     if request.headers.getlist("origin") != [ORIGIN]:
         raise HTTPException(403, "invalid_origin")
     types = request.headers.getlist("content-type")
@@ -69,16 +79,69 @@ def register(handle: str, password: str) -> str | None:
 
 @app.post("/accounts", status_code=201)
 async def register_account(request: Request):
-    handle, password = await registration_input(request)
+    handle, password = await credential_input(request)
     try:
         account_id = await to_thread.run_sync(
-            register, handle, password, limiter=request.app.state.registration_limit
+            register, handle, password, limiter=request.app.state.password_limit
         )
     except (sqlite3.Error, HashingError):
         raise HTTPException(503, "registration_unavailable") from None
     if account_id is None:
         raise HTTPException(409, "handle_taken")
     return {"account_id": account_id}
+
+
+def authenticate(handle: str, password: str, dummy_hash: str) -> str | None:
+    row = credentials(DATABASE, handle)
+    # Unknown handles still take the Argon2 verification path.
+    try:
+        hasher.verify(row[1] if row else dummy_hash, password)
+    except VerifyMismatchError:
+        return None
+    return row[0] if row else None
+
+
+@app.post("/session")
+async def sign_in(request: Request, response: Response):
+    handle, password = await credential_input(request)
+    state = request.app.state
+    try:
+        account_id = await to_thread.run_sync(
+            authenticate, handle, password, state.dummy_hash, limiter=state.password_limit
+        )
+    except (sqlite3.Error, VerificationError, InvalidHashError):
+        raise HTTPException(503, "signin_unavailable") from None
+    if account_id is None:
+        raise HTTPException(401, "invalid_credentials")
+
+    # One event loop owns the registry. No suspension during replacement.
+    now = monotonic()
+    sessions = state.sessions
+    for key, (_, deadline) in list(sessions.items()):
+        if deadline <= now:
+            del sessions[key]
+    previous = request.cookies.get(COOKIE)
+    if len(sessions) >= MAX_SESSIONS and previous not in sessions:
+        raise HTTPException(503, "signin_unavailable")
+    token = secrets.token_urlsafe(32)
+    sessions.pop(previous, None)
+    sessions[token] = (account_id, now + SESSION_SECONDS)
+    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/",
+                        httponly=True, samesite="strict", secure=False)
+    response.headers["Cache-Control"] = "no-store"
+    return {"account_id": account_id}
+
+
+@app.get("/session")
+async def current_session(request: Request, response: Response):
+    token = request.cookies.get(COOKIE)
+    sessions = request.app.state.sessions
+    session = sessions.get(token)
+    if session is None or session[1] <= monotonic():
+        sessions.pop(token, None)
+        raise HTTPException(401, "invalid_session", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return {"account_id": session[0]}
 
 
 @app.get("/", response_class=HTMLResponse)

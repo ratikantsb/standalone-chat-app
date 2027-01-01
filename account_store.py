@@ -39,3 +39,11 @@ def create_account(path: Path, handle: str, password_hash: str) -> str | None:
             (account_id, normalized, password_hash),
         )
         return account_id if result.rowcount else None
+
+
+def credentials(path: Path, handle: str) -> tuple[str, str] | None:
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute(
+            "SELECT account_id, password_hash FROM accounts WHERE handle = ?",
+            (normalize_handle(handle),),
+        ).fetchone()

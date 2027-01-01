@@ -14,6 +14,83 @@ ORIGIN = "http://127.0.0.1:8000"
 PASSWORD = "synthetic-secret-024"
 
 
+@pytest.fixture
+def registered():
+    with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        signup = client.post("/accounts", json={"handle": "Alice", "password": PASSWORD})
+        assert signup.status_code == 201
+        yield client, signup.json()
+
+
+LOGIN = {"handle": "ALICE", "password": PASSWORD}
+
+
+def test_rotation_and_independent_profile(registered, caplog):
+    client, identity = registered
+    caplog.set_level(logging.INFO)
+    assert client.get("/session").status_code == 401
+    first = client.post("/session", json=LOGIN)
+    assert first.status_code == 200 and first.json() == identity
+    cookie = first.headers["set-cookie"].lower()
+    for flag in ("httponly", "samesite=strict", "path=/", "max-age=1800"):
+        assert flag in cookie
+    assert "domain=" not in cookie and "secure" not in cookie.split(";", 1)[1]
+    assert first.headers["cache-control"] == "no-store"
+    old = first.cookies["chat_session"]
+    assert client.get("/session").json() == identity
+    client.cookies.clear()
+    other = client.post("/session", json=LOGIN).cookies["chat_session"]
+    rotated = client.post("/session", json=LOGIN)
+    current = rotated.cookies["chat_session"]
+    assert len({old, other, current}) == 3
+    assert rotated.json() == client.get("/session").json() == identity
+    assert client.get("/session", headers={"Cookie": f"chat_session={other}"}).status_code == 401
+    assert client.get("/session", headers={"Cookie": f"chat_session={old}"}).json() == identity
+    for marker in (PASSWORD, old, other, current, "$argon2id$"):
+        assert marker not in caplog.text
+
+
+def test_failed_login_preserves_session(registered):
+    client, identity = registered
+    client.post("/session", json=LOGIN)
+    for body in (dict(LOGIN, password=PASSWORD + "x"), dict(LOGIN, handle="unknown")):
+        result = client.post("/session", json=body)
+        assert result.status_code == 401 and result.json() == {"detail": "invalid_credentials"}
+        assert "set-cookie" not in result.headers
+    for origin in ("https://example.org", "null", [ORIGIN, ORIGIN]):
+        values = origin if isinstance(origin, list) else [origin]
+        response = client.post("/session", headers=[("Origin", v) for v in values], json=LOGIN)
+        assert response.status_code == 403 and "set-cookie" not in response.headers
+    del client.headers["origin"]
+    assert client.post("/session", json=LOGIN).status_code == 403
+    assert client.get("/session").json() == identity
+
+
+def test_expiry_and_capacity(registered, monkeypatch):
+    client, identity = registered
+    monkeypatch.setattr("accounts.MAX_SESSIONS", 1)
+    monkeypatch.setattr("accounts.monotonic", lambda: 100)
+    client.post("/session", json=LOGIN)
+    token = client.post("/session", json=LOGIN).cookies["chat_session"]
+    client.cookies.clear()
+    assert client.post("/session", json=LOGIN).status_code == 503
+    headers = {"Cookie": f"chat_session={token}"}
+    monkeypatch.setattr("accounts.monotonic", lambda: 1899)
+    assert client.get("/session", headers=headers).json() == identity
+    monkeypatch.setattr("accounts.monotonic", lambda: 1900)
+    assert client.get("/session", headers=headers).status_code == 401
+    assert client.post("/session", json=LOGIN).json() == identity
+
+
+def test_restart_drops_session_and_preserves_account():
+    with TestClient(app, headers={"Origin": ORIGIN}) as client:
+        identity = client.post("/accounts", json=LOGIN).json()
+        token = client.post("/session", json=LOGIN).cookies["chat_session"]
+    with TestClient(app, headers={"Origin": ORIGIN}) as client:
+        assert client.get("/session", headers={"Cookie": f"chat_session={token}"}).status_code == 401
+        assert client.post("/session", json=LOGIN).json() == identity
+
+
 def test_registration_and_conflict(database, caplog):
     caplog.set_level(logging.INFO)
     headers = {"Origin": ORIGIN, "Authorization": "Bearer marker024", "Cookie": "sid=cookie024"}

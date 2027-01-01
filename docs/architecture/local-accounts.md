@@ -13,7 +13,7 @@ flowchart LR
 
 ## Current interface
 
-Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML) and POST /accounts. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
+Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts and GET and POST /session. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
 
 ## SQLite account store
 
@@ -41,13 +41,54 @@ $body = @{handle='Alice'; password='synthetic-local-example'} | ConvertTo-Json
 Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/accounts" -Headers @{Origin=$base} -ContentType application/json -Body $body
 ```
 
+## Sign-in and session checks
+
+POST /session accepts the same Origin, media type, body and field rules as registration. Unknown handles and incorrect passwords return 401 invalid_credentials. Both perform Argon2id verification under the same two-worker limit as registration. Unavailable storage, verification errors or a full session registry return 503 signin_unavailable. Failed sign-in leaves an existing session untouched.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as Account worker
+    participant D as SQLite
+    B->>A: POST /session with credentials
+    A->>D: Look up normalized handle
+    D-->>A: Account ID and encoded hash if present
+    A->>A: Verify password off the event loop
+    alt Valid credentials and available capacity
+        A->>A: Replace presented session
+        A-->>B: 200 account_id and fresh cookie
+    else Invalid credentials
+        A-->>B: 401 without a cookie
+    end
+    B->>A: GET /session with cookie
+    A-->>B: 200 account_id or 401 invalid_session
+```
+
+GET /session derives the account ID from worker memory. Each successful login replaces only the presented token with 32 fresh random bytes encoded for cookies. Separate profiles retain their own sessions. The server checks a fixed 30-minute monotonic deadline. Reads never extend it. Expired entries are removed on access or successful authentication. Restart clears all sessions while SQLite keeps account IDs. The 256-entry cap bounds worker state. Logout and active socket closure are deferred to 028.
+
+The host-only chat_session cookie uses Path=/, HttpOnly, SameSite=Strict and Max-Age=1800. Secure is off for plain HTTP at 127.0.0.1 only. Keep access logs disabled, use synthetic data and separate lab profiles. Require HTTPS and Secure before network exposure. See [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [MDN cookie attributes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
+
+After successful registration reuse the PowerShell variables above. This checks rotation without printing tokens. The final request should return 401.
+
+```powershell
+$login = @{Uri="$base/session"; Method='Post'; Headers=@{Origin=$base}; ContentType='application/json'; Body=$body}
+$first = Invoke-RestMethod @login -SessionVariable browser
+$saved = $browser.Cookies.GetCookieHeader([uri]$base)
+$second = Invoke-RestMethod @login -WebSession $browser
+$first.account_id -eq $second.account_id
+$saved -ne $browser.Cookies.GetCookieHeader([uri]$base)
+Invoke-RestMethod "$base/session" -WebSession $browser
+$replay = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$replay.Cookies.SetCookies([uri]$base, $saved)
+Invoke-RestMethod "$base/session" -WebSession $replay
+```
+
 ## Planned account contract
 
 The following paths remain unavailable in 022. Use synthetic data on loopback. Treat browser fields, cookies and socket frames as untrusted. Check cross-site requests before changing state. Check the socket Origin against the exact page origin and verify the session separately. Resolve identity server-side and check permissions for every protected operation.
 
 | Item | Request | Success | Expected failures |
 |---|---|---|---|
-| 025 | POST /session | 200 with rotated session cookie | 401 invalid credentials |
 | 026 | GET /accounts/lookup?handle=… | 200 minimal exact match | 401 invalid session, 404 unknown handle |
 | 027 | Upgrade /ws with session | 101 account socket | 403 before acceptance for invalid session or origin |
 | 028 | DELETE /session | 204 and close session sockets | 401 invalid session |
