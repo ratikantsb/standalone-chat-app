@@ -110,6 +110,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 023 — Create the SQLite account store](items/023-create-sqlite-account-store.md) · 1 January 2027 · [Store verification](items/023-create-sqlite-account-store.md#validation-results) · [Competing writes](items/023-create-sqlite-account-store.md#learning-review) reviewed with hints.
 
+✅ [Item 024 — Register accounts with protected passwords](items/024-register-accounts.md) · 1 January 2027 · [Measurements](items/024-register-accounts.md#decisions--trade-offs) · [Registration checks](items/024-register-accounts.md#validation-results). [Independent on salting and verification](items/024-register-accounts.md#learning-review).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.
