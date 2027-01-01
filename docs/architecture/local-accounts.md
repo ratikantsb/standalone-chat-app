@@ -19,7 +19,7 @@ Keep accounts.html beside accounts.py. Open the loopback page in two separate br
 
 ## SQLite account store
 
-Starting accounts:app initializes `accounts.sqlite3` beside accounts.py. The shared-room application never opens it. The directory must be writable. The database and journal files are ignored by Git. Startup creates the accounts table if absent and leaves existing records intact. Schema migrations are outside this initial version.
+Starting accounts:app initializes `accounts.sqlite3` beside accounts.py. The shared-room application never opens it. The directory must be writable. The database and journal files are ignored by Git. Startup adds any missing accounts, threads and messages tables in one transaction and preserves existing rows. See the [private history schema](private-history.md#sqlite-schema).
 
 | Column | Rule |
 |---|---|

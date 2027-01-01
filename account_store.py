@@ -2,7 +2,7 @@
 
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -13,8 +13,18 @@ def normalize_handle(handle: str) -> str:
     return handle.lower()
 
 
-def initialize(path: Path) -> None:
+@contextmanager
+def connection(path: Path):
     with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        with db:
+            yield db
+
+
+def initialize(path: Path) -> None:
+    with connection(path) as db:
+        # Include DDL in one transaction on both clean startup and upgrade.
+        db.execute("BEGIN")
         db.execute("""
             CREATE TABLE IF NOT EXISTS accounts (
                 account_id TEXT PRIMARY KEY,
@@ -26,13 +36,41 @@ def initialize(path: Path) -> None:
                 password_hash TEXT NOT NULL CHECK (length(password_hash) > 0)
             ) STRICT
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS threads (
+                thread_id TEXT PRIMARY KEY CHECK (
+                    length(thread_id) = 32 AND instr(thread_id, char(0)) = 0
+                    AND thread_id NOT GLOB '*[^0-9a-f]*'
+                ),
+                account_low TEXT NOT NULL REFERENCES accounts(account_id),
+                account_high TEXT NOT NULL REFERENCES accounts(account_id),
+                CHECK (account_low < account_high),
+                UNIQUE (account_low, account_high)
+            ) STRICT
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                message_id TEXT PRIMARY KEY CHECK (
+                    length(message_id) = 32 AND instr(message_id, char(0)) = 0
+                    AND message_id NOT GLOB '*[^0-9a-f]*'
+                ),
+                thread_id TEXT NOT NULL REFERENCES threads(thread_id),
+                sender_id TEXT NOT NULL REFERENCES accounts(account_id),
+                position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 9007199254740991),
+                created_at TEXT NOT NULL CHECK (length(created_at) > 0),
+                text TEXT NOT NULL CHECK (
+                    instr(text, char(0)) = 0 AND length(text) BETWEEN 1 AND 500
+                ),
+                UNIQUE (thread_id, position)
+            ) STRICT
+        """)
 
 
 def create_account(path: Path, handle: str, password_hash: str) -> str | None:
     """Store an already encoded hash. Return None only for a handle conflict."""
     normalized = normalize_handle(handle)
     account_id = uuid4().hex
-    with closing(sqlite3.connect(path)) as db, db:
+    with connection(path) as db:
         result = db.execute(
             """INSERT INTO accounts (account_id, handle, password_hash)
                VALUES (?, ?, ?) ON CONFLICT(handle) DO NOTHING""",
@@ -42,7 +80,7 @@ def create_account(path: Path, handle: str, password_hash: str) -> str | None:
 
 
 def credentials(path: Path, handle: str) -> tuple[str, str] | None:
-    with closing(sqlite3.connect(path)) as db:
+    with connection(path) as db:
         return db.execute(
             "SELECT account_id, password_hash FROM accounts WHERE handle = ?",
             (normalize_handle(handle),),
@@ -50,7 +88,7 @@ def credentials(path: Path, handle: str) -> tuple[str, str] | None:
 
 
 def find_peer(path: Path, handle: str, caller_id: str) -> tuple[str, str] | None:
-    with closing(sqlite3.connect(path)) as db:
+    with connection(path) as db:
         return db.execute(
             "SELECT account_id, handle FROM accounts WHERE handle = ? AND account_id <> ?",
             (handle, caller_id),

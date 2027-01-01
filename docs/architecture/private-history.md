@@ -2,6 +2,42 @@
 
 [Item 031](../aide/items/031-private-history-contract.md) defines the Stage 4 target for accounts:app. Items 032–037 implement storage and HTTP operations. The existing [account endpoints](local-accounts.md) remain the starting point. Manual refresh is sufficient for this stage.
 
+## SQLite schema
+
+[Item 032](../aide/items/032-private-history-tables.md) adds the following STRICT tables alongside existing accounts. Startup creates missing tables in a single transaction. It leaves existing table definitions untouched. Use account_store.connection for every operation because SQLite foreign key enforcement is connection-local.
+
+```mermaid
+erDiagram
+    accounts ||--o{ threads : account_low
+    accounts ||--o{ threads : account_high
+    accounts ||--o{ messages : sender
+    threads ||--o{ messages : contains
+    accounts {
+        TEXT account_id PK
+        TEXT handle UK
+        TEXT password_hash
+    }
+    threads {
+        TEXT thread_id PK
+        TEXT account_low FK
+        TEXT account_high FK
+    }
+    messages {
+        TEXT message_id PK
+        TEXT thread_id FK
+        TEXT sender_id FK
+        INTEGER position
+        TEXT created_at
+        TEXT text
+    }
+```
+
+Sort the two account IDs before insertion. The check `account_low < account_high` excludes self-pairs and reversed rows. A unique constraint on both columns prevents duplicate pairs even when two callers race.
+
+Thread and message primary keys each require 32 lowercase hexadecimal digits. A message ID identifies one row globally. The separate unique key on `(thread_id, position)` allows (A, 1) and (B, 1) but rejects another (A, 1). The send transaction must allocate the next position. The constraint alone permits gaps.
+
+Foreign keys prevent orphan references. An existing sender can still be outside the pair, so the membership check in Item 034 remains essential. Item 035 supplies UTC timestamps and validates whitespace. SQLite enforces a nonempty timestamp and bounded text. Embedded NUL is rejected because SQLite length stops at the first NUL.
+
 ## Where identity becomes permission
 
 FastAPI routes GET /accounts/lookup to lookup_peer. The handler calls require_account, which reads the HttpOnly chat_session cookie and checks the worker's session map and monotonic deadline via session_account. Missing, expired and revoked tokens yield 401. After validating one exact handle, lookup runs find_peer in a thread and checks the session again before returning. Alice and Cara can receive identical public details for Bob. Neither result identifies a conversation.
@@ -30,7 +66,7 @@ Opening Bob as Cara addresses the Cara/Bob pair. It cannot select the Alice/Bob 
 
 ## Send text
 
-`POST /threads/{thread_id}/messages` with exactly `{"text":"Meet at six?"}`. Preserve whitespace and spelling. Apply the [local text bounds](send-and-poll.md) of 1–500 decoded Unicode code points with at least one non-whitespace character. The byte cap also applies.
+`POST /threads/{thread_id}/messages` with exactly `{"text":"Meet at six?"}`. Preserve whitespace and spelling. Apply the [local text bounds](send-and-poll.md) of 1–500 decoded Unicode code points with at least one non-whitespace character. Reject embedded NUL with 422 invalid_input. The byte cap also applies.
 
 Return 201 only after the transaction commits the following message as a unit. Use UTC RFC 3339 time for display. Assign positive, strictly increasing positions unique within the thread. Concurrent writes can share a timestamp. Order by position even when timestamps tie.
 

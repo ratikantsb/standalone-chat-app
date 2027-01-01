@@ -146,6 +146,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 031 — Trace identity into the private history contract](items/031-private-history-contract.md) · 2 January 2027 · [Contract](../architecture/private-history.md) · [Three-account checks](items/031-private-history-contract.md#validation-results) · [Independent on membership, restart and socket admission with hints](items/031-private-history-contract.md#learning-review).
 
+✅ [Item 032 — Add private thread and message tables](items/032-private-history-tables.md) · 2 January 2027 · [Upgrade and constraint checks](items/032-private-history-tables.md#validation-results) · [Independent on unordered pairs, position uniqueness with hints](items/032-private-history-tables.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.
