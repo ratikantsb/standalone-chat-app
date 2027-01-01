@@ -40,6 +40,10 @@ Foreign keys prevent orphan references. An existing sender can still be outside 
 
 ## Where identity becomes permission
 
+[Item 034](../aide/items/034-enforce-thread-membership.md) implements the common guard. Message handlers in Items 035 and 037 should call `accounts.private_operation(request, response, thread_id, operation)` after validating their inputs. It dispatches `account_store.run_thread_operation` to a worker thread. The synchronous callback receives the open connection, checked thread ID and authenticated account ID. Scope all message SQL to that thread, materialize results before returning and leave commit or rollback to the connection context.
+
+GET uses a read transaction with SQLite query_only enabled. Mutations require the exact Origin and acquire the write reservation via BEGIN IMMEDIATE before the membership query. This avoids upgrading a read transaction under contention. A denied write can briefly hold the writer reservation. The guard rechecks the session before releasing results. An expiry after a committed write can yield 401 even though the write persisted.
+
 FastAPI routes GET /accounts/lookup to lookup_peer. The handler calls require_account, which reads the HttpOnly chat_session cookie and checks the worker's session map and monotonic deadline via session_account. Missing, expired and revoked tokens yield 401. After validating one exact handle, lookup runs find_peer in a thread and checks the session again before returning. Alice and Cara can receive identical public details for Bob. Neither result identifies a conversation.
 
 For a thread operation, derive the caller from that session. Load the requested thread with a parameterized predicate matching its ID **and** either participant to the caller. Use the same rule for reads and sends. Check membership within the transaction that reads or writes messages. Reject missing and inaccessible threads identically before returning history or allocating a position. Recheck session validity before dispatching work and before releasing private read results. A later logout cannot undo an already committed write.

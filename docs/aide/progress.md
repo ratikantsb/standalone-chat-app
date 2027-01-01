@@ -150,6 +150,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 033 — Open one thread from either side](items/033-open-private-thread.md) · 2 January 2027 · [Concurrent opens and restart](items/033-open-private-thread.md#validation-results) · [Independent on shared history, concurrent opens with hints](items/033-open-private-thread.md#learning-review).
 
+✅ [Item 034 — Enforce membership on private operations](items/034-enforce-thread-membership.md) · 2 January 2027 · [Membership and expiry checks](items/034-enforce-thread-membership.md#validation-results) · [Thread existence with hints, independent on expiry](items/034-enforce-thread-membership.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

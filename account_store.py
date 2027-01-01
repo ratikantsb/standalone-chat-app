@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -102,6 +103,27 @@ def credentials(path: Path, handle: str) -> tuple[str, str] | None:
             "SELECT account_id, password_hash FROM accounts WHERE handle = ?",
             (normalize_handle(handle),),
         ).fetchone()
+
+
+class ThreadNotFound(Exception):
+    """The caller has no visible thread with this ID."""
+
+
+def run_thread_operation(path: Path, caller_id: str, thread_id: str, write: bool,
+                         operation: Callable[[sqlite3.Connection, str, str], object]):
+    """Run a synchronous operation with the checked thread and authenticated caller."""
+    with connection(path) as db:
+        if not write:
+            db.execute("PRAGMA query_only = ON")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        member = db.execute(
+            """SELECT 1 FROM threads
+               WHERE thread_id = ? AND ? IN (account_low, account_high)""",
+            (thread_id, caller_id),
+        ).fetchone()
+        if member is None:
+            raise ThreadNotFound
+        return operation(db, thread_id, caller_id)
 
 
 def find_peer(path: Path, handle: str, caller_id: str) -> tuple[str, str] | None:

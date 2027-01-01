@@ -15,7 +15,10 @@ from argon2.exceptions import HashingError, InvalidHashError, VerificationError,
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse
 
-from account_store import create_account, credentials, find_peer, initialize, normalize_handle, open_thread
+from account_store import (
+    ThreadNotFound, create_account, credentials, find_peer, initialize, normalize_handle,
+    open_thread, run_thread_operation,
+)
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
 ORIGIN = "http://127.0.0.1:8000"
@@ -162,6 +165,31 @@ def require_account(request: Request) -> str:
     if account_id is None:
         raise HTTPException(401, "invalid_session", headers={"Cache-Control": "no-store"})
     return account_id
+
+
+async def private_operation(request: Request, response: Response, thread_id: str, operation):
+    """Authorize a private GET or mutation and keep SQLite work off the event loop."""
+    headers = {"Cache-Control": "no-store"}
+    write = request.method != "GET"
+    try:
+        if write:
+            require_origin(request)
+        caller_id = require_account(request)
+        if not re.fullmatch(r"[0-9a-f]{32}", thread_id):
+            raise HTTPException(422, "invalid_input")
+        result = await asyncio.to_thread(
+            run_thread_operation, DATABASE, caller_id, thread_id, write, operation
+        )
+    except HTTPException as error:
+        error.headers = headers
+        raise
+    except ThreadNotFound:
+        raise HTTPException(404, "thread_not_found", headers=headers) from None
+    except sqlite3.Error:
+        raise HTTPException(503, "storage_unavailable", headers=headers) from None
+    require_account(request)
+    response.headers.update(headers)
+    return result
 
 
 @app.delete("/session", status_code=204)
