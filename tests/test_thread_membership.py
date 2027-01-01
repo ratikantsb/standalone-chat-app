@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI, Request, Response
@@ -54,8 +54,10 @@ def pair(tmp_path, monkeypatch):
             auth[handle] = {"Cookie": f"{COOKIE}={login.cookies[COOKIE]}"}
             client.cookies.clear()
         result = client.post("/threads", headers=auth["alice"], json={"peer_id": ids["bob"]})
-        url = "/probe/" + result.json()["thread_id"]
+        thread_id = result.json()["thread_id"]
+        url = "/probe/" + thread_id
         yield SimpleNamespace(client=client, url=url, auth=auth, ids=ids, calls=calls,
+                              thread_id=thread_id, send_url=f"/threads/{thread_id}/messages",
                               clock=clock, path=path, state=app.state, append=append)
 
 
@@ -122,6 +124,80 @@ def test_read_cannot_mutate_storage(pair):
     pair.state.read = pair.append
     before = snapshot(pair.path)
     result = pair.client.get(pair.url, headers=pair.auth["alice"])
+    assert result.status_code == 503
+    assert result.json() == {"detail": "storage_unavailable"}
+    assert snapshot(pair.path) == before
+
+
+def test_private_send_committed_order(pair, monkeypatch):
+    stamp = "2027-01-02T08:30:00.000Z"
+    monkeypatch.setattr("account_store.message_time", lambda: stamp)
+    other = pair.client.post("/threads", headers=pair.auth["alice"],
+                             json={"peer_id": pair.ids["cara"]}).json()["thread_id"]
+    seen = set()
+    for thread, name, position, text in [
+        (pair.thread_id, "alice", 1, "  '); DROP TABLE messages; --\n"),
+        (other, "cara", 1, "x"),
+        (pair.thread_id, "bob", 2, "😀" * 500),
+    ]:
+        result = pair.client.post(f"/threads/{thread}/messages", headers=pair.auth[name],
+                                  json={"text": text})
+        assert result.status_code == 201
+        assert result.headers["cache-control"] == "no-store"
+        message = result.json()
+        key = message["message_id"]
+        assert UUID(key).hex == key and key not in seen
+        seen.add(key)
+        assert message == {"message_id": key, "thread_id": thread, "sender_id": pair.ids[name],
+                           "position": position, "created_at": stamp, "text": text}
+        with connection(pair.path) as db:
+            row = db.execute("SELECT * FROM messages WHERE message_id = ?", (key,))
+            assert dict(zip([col[0] for col in row.description], row.fetchone())) == message
+            assert db.execute("SELECT count(*) FROM messages").fetchone() == (len(seen),)
+
+
+def test_private_send_denials(pair):
+    before = snapshot(pair.path)
+    valid = {"text": "private marker"}
+
+    def denied(status, detail, *, auth="alice", url=pair.send_url, headers=None, **kwargs):
+        merged = {**pair.auth.get(auth, {}), **(headers or {})}
+        result = pair.client.post(url, headers=merged, **(kwargs or {"json": valid}))
+        assert result.status_code == status
+        assert result.json() == {"detail": detail}
+        assert result.headers["cache-control"] == "no-store"
+
+    denied(401, "invalid_session", auth=None)
+    denied(403, "invalid_origin", headers={"Origin": "https://example.org"})
+    denied(404, "thread_not_found", auth="cara")
+    denied(404, "thread_not_found", url="/threads/" + "0" * 32 + "/messages")
+    denied(422, "invalid_input", url=pair.send_url + "?sender_id=alice")
+    denied(422, "invalid_input", json={**valid, "sender_id": pair.ids["bob"]})
+    for text in ("", " \t\n", "a\0b", "x" * 501, 42, None, []):
+        denied(422, "invalid_input", json={"text": text})
+    headers = {"Content-Type": "application/json"}
+    for body in (b'{"text":"a","text":"b"}', b'{"text":"\\ud800"}', b'{"text":"\xff"}'):
+        denied(422, "invalid_input", headers=headers, content=body)
+    denied(413, "body_too_large", headers=headers, content=b" " * 4097)
+    denied(415, "unsupported_media_type", content=b"{}")
+    pair.clock.now = accounts.SESSION_SECONDS
+    denied(401, "invalid_session")
+    assert snapshot(pair.path) == before
+
+
+def test_private_send_commit_failure(pair):
+    # This foreign key is checked only at COMMIT, after insert_message returns.
+    with connection(pair.path) as db:
+        db.executescript("""
+            CREATE TABLE deferred_check (
+                id TEXT REFERENCES accounts(account_id) DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TRIGGER fail_commit AFTER INSERT ON messages BEGIN
+                INSERT INTO deferred_check VALUES ('missing');
+            END;
+        """)
+    before = snapshot(pair.path)
+    result = pair.client.post(pair.send_url, headers=pair.auth["alice"], json={"text": "private"})
     assert result.status_code == 503
     assert result.json() == {"detail": "storage_unavailable"}
     assert snapshot(pair.path) == before

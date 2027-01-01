@@ -6,6 +6,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
@@ -17,7 +18,7 @@ from fastapi.responses import HTMLResponse
 
 from account_store import (
     ThreadNotFound, create_account, credentials, find_peer, initialize, normalize_handle,
-    open_thread, run_thread_operation,
+    insert_message, open_thread, run_thread_operation,
 )
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
@@ -298,6 +299,25 @@ async def open_private_thread(request: Request, response: Response):
         raise HTTPException(503, "storage_unavailable", headers=headers) from None
     response.headers.update(headers)
     return {"thread_id": thread_id, "peer_id": peer_id}
+
+
+@app.post("/threads/{thread_id}/messages", status_code=201)
+async def send_message(thread_id: str, request: Request, response: Response):
+    try:
+        require_origin(request)
+        require_account(request)
+        if request.query_params:
+            raise HTTPException(422, "invalid_input")
+        text = (await json_fields(request, {"text"}))["text"]
+        if (not isinstance(text, str) or not 1 <= len(text) <= 500
+                or text.isspace() or "\0" in text or re.search(r"[\ud800-\udfff]", text)):
+            raise HTTPException(422, "invalid_input")
+    except HTTPException as error:
+        error.headers = {"Cache-Control": "no-store"}
+        raise
+
+    # Recheck the session after streaming the body, before reserving a writer.
+    return await private_operation(request, response, thread_id, partial(insert_message, text=text))
 
 
 @app.get("/", response_class=HTMLResponse)

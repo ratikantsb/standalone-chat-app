@@ -4,6 +4,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -124,6 +125,32 @@ def run_thread_operation(path: Path, caller_id: str, thread_id: str, write: bool
         if member is None:
             raise ThreadNotFound
         return operation(db, thread_id, caller_id)
+
+
+def message_time() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def insert_message(db: sqlite3.Connection, thread_id: str, caller_id: str, *, text: str) -> dict:
+    """Allocate under the write reservation held by run_thread_operation."""
+    position = db.execute(
+        "SELECT COALESCE(MAX(position), 0) + 1 FROM messages WHERE thread_id = ?",
+        (thread_id,),
+    ).fetchone()[0]
+    message = {
+        "message_id": uuid4().hex,
+        "thread_id": thread_id,
+        "sender_id": caller_id,
+        "position": position,
+        "created_at": message_time(),
+        "text": text,
+    }
+    db.execute(
+        """INSERT INTO messages (message_id, thread_id, sender_id, position, created_at, text)
+           VALUES (:message_id, :thread_id, :sender_id, :position, :created_at, :text)""",
+        message,
+    )
+    return message
 
 
 def find_peer(path: Path, handle: str, caller_id: str) -> tuple[str, str] | None:

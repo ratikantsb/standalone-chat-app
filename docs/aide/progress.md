@@ -152,6 +152,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 034 — Enforce membership on private operations](items/034-enforce-thread-membership.md) · 2 January 2027 · [Membership and expiry checks](items/034-enforce-thread-membership.md#validation-results) · [Thread existence with hints, independent on expiry](items/034-enforce-thread-membership.md#learning-review).
 
+✅ [Item 035 — Commit ordered text messages over HTTP](items/035-commit-ordered-text.md) · 2 January 2027 · [Ordered sends and commit failure](items/035-commit-ordered-text.md#validation-results) · [Independent on commit timing, ordering with hints](items/035-commit-ordered-text.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

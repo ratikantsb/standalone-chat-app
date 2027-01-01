@@ -74,6 +74,10 @@ Opening Bob as Cara addresses the Cara/Bob pair. It cannot select the Alice/Bob 
 
 ## Send text
 
+[Item 035](../aide/items/035-commit-ordered-text.md) implements HTTP sends. The handler checks Origin and session before streaming the body. The shared guard checks them again before dispatch. Inside BEGIN IMMEDIATE, the membership query and insert share one connection. The next position is one greater than the thread's maximum, starting at 1. SQLite serializes writers, so another send cannot allocate the same position between the query and insert. This assumes append-only history. Timestamps have millisecond precision and may tie.
+
+The connection context commits before the worker returns the message. A commit failure yields 503 and rolls back. A 201 confirms storage only. The recipient may be offline. Messages are stored as server-readable text. Use synthetic data on loopback.
+
 `POST /threads/{thread_id}/messages` with exactly `{"text":"Meet at six?"}`. Preserve whitespace and spelling. Apply the [local text bounds](send-and-poll.md) of 1–500 decoded Unicode code points with at least one non-whitespace character. Reject embedded NUL with 422 invalid_input. The byte cap also applies.
 
 Return 201 only after the transaction commits the following message as a unit. Use UTC RFC 3339 time for display. Assign positive, strictly increasing positions unique within the thread. Concurrent writes can share a timestamp. Order by position even when timestamps tie.
