@@ -144,6 +144,8 @@ Let two people sign in separately and find a known handle.
 
 Give a pair one persistent thread with a browser form and manually refreshed history.
 
+✅ [Item 031 — Trace identity into the private history contract](items/031-private-history-contract.md) · 2 January 2027 · [Contract](../architecture/private-history.md) · [Three-account checks](items/031-private-history-contract.md#validation-results) · [Independent on membership, restart and socket admission with hints](items/031-private-history-contract.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

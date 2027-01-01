@@ -8,7 +8,7 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from accounts import app
+from accounts import COOKIE, app
 
 ORIGIN = "http://127.0.0.1:8000"
 PASSWORD = "synthetic-secret-024"
@@ -23,6 +23,51 @@ def registered():
 
 
 LOGIN = {"handle": "ALICE", "password": PASSWORD}
+
+
+def test_three_account_lookup_and_socket_identity():
+    headers = {"Origin": ORIGIN}
+    identities = {}
+    cookies = {}
+    with TestClient(app, base_url=ORIGIN, headers=headers) as client:
+        assert client.get("/").status_code == 200
+        for handle in ("alice", "bob", "cara"):
+            client.cookies.clear()
+            data = {"handle": handle, "password": PASSWORD}
+            created = client.post("/accounts", json=data)
+            assert created.status_code == 201
+            identities[handle] = created.json()["account_id"]
+            login = client.post("/session", json=data)
+            assert login.status_code == 200
+            cookies[handle] = f"{COOKIE}={login.cookies[COOKIE]}"
+        assert len(set(identities.values())) == 3
+        client.cookies.clear()
+
+        for handle, cookie in cookies.items():
+            auth = {"Cookie": cookie}
+            assert client.get("/session", headers=auth).json() == {
+                "account_id": identities[handle]
+            }
+            peer = "alice" if handle == "bob" else "bob"
+            result = client.get("/accounts/lookup", params={"handle": peer}, headers=auth)
+            assert result.status_code == 200
+            assert result.json() == {"account_id": identities[peer], "handle": peer}
+
+        cara = {"Cookie": cookies["cara"]}
+        with client.websocket_connect("/ws", headers={**headers, **cara}) as socket:
+            assert identities["cara"] in app.state.sockets
+            # The current socket has no private history operation.
+            socket.send_json({"type": "history", "thread_id": "a" * 32})
+            assert socket.receive()["code"] == 1008
+
+    with TestClient(app, base_url=ORIGIN, headers=headers) as restarted:
+        assert restarted.get("/accounts/lookup?handle=bob", headers=cara).status_code == 401
+        with pytest.raises(WebSocketDisconnect) as denied:
+            with restarted.websocket_connect("/ws", headers={**headers, **cara}):
+                pytest.fail("Old session accepted")
+        assert denied.value.code == 1008
+        login = restarted.post("/session", json={"handle": "cara", "password": PASSWORD})
+        assert login.json() == {"account_id": identities["cara"]}
 
 
 def test_lookup_only_one_exact_peer(registered):
