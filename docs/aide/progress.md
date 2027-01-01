@@ -122,6 +122,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 029 — Use local accounts in two browser profiles](items/029-browser-accounts.md) · 2 January 2027 · [Two-profile checks](items/029-browser-accounts.md#validation-results).
 
+✅ [Item 030 — Replay and document the account lifecycle](items/030-account-lifecycle.md) · 2 January 2027 · [Replay and failure evidence](items/030-account-lifecycle.md#validation-results) · [Independent lifecycle trace pending](items/030-account-lifecycle.md#learning-ratings).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.
