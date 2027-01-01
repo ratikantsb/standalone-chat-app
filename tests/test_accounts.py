@@ -259,4 +259,4 @@ def test_no_anonymous_room_socket(headers):
     with TestClient(app) as client, pytest.raises(WebSocketDisconnect) as denied:
         with client.websocket_connect("/ws", headers=headers):
             pytest.fail("Unexpected room connection")
-    assert denied.value.code == 1000
+    assert denied.value.code == 1008

@@ -11,7 +11,7 @@ from time import monotonic
 from anyio import CapacityLimiter, to_thread
 from argon2 import PasswordHasher
 from argon2.exceptions import HashingError, InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse
 
 from account_store import create_account, credentials, find_peer, initialize, normalize_handle
@@ -22,6 +22,7 @@ MAX_BODY = 4096
 COOKIE = "chat_session"
 SESSION_SECONDS = 1800
 MAX_SESSIONS = 256
+MAX_ACCOUNT_SOCKETS = 2
 hasher = PasswordHasher()
 
 
@@ -31,9 +32,11 @@ async def lifespan(app: FastAPI):
     app.state.password_limit = CapacityLimiter(2)
     app.state.dummy_hash = await asyncio.to_thread(hasher.hash, secrets.token_urlsafe(32))
     app.state.sessions = {}
+    app.state.sockets = {}
     try:
         yield
     finally:
+        app.state.sockets.clear()
         app.state.sessions.clear()
 
 
@@ -132,14 +135,54 @@ async def sign_in(request: Request, response: Response):
     return {"account_id": account_id}
 
 
-def require_account(request: Request) -> str:
-    token = request.cookies.get(COOKIE)
-    sessions = request.app.state.sessions
+def session_account(sessions: dict, token: str | None) -> str | None:
     session = sessions.get(token)
     if session is None or session[1] <= monotonic():
         sessions.pop(token, None)
-        raise HTTPException(401, "invalid_session", headers={"Cache-Control": "no-store"})
+        return None
     return session[0]
+
+
+def require_account(request: Request) -> str:
+    account_id = session_account(request.app.state.sessions, request.cookies.get(COOKIE))
+    if account_id is None:
+        raise HTTPException(401, "invalid_session", headers={"Cache-Control": "no-store"})
+    return account_id
+
+
+@app.websocket("/ws")
+async def account_socket(socket: WebSocket):
+    if socket.headers.getlist("origin") != [ORIGIN]:
+        await socket.close(code=1008)
+        return
+
+    state = socket.app.state
+    token = socket.cookies.get(COOKIE)
+    account_id = session_account(state.sessions, token)
+    if account_id is None:
+        await socket.close(code=1008)
+        return
+
+    # Reserve on the single event loop before accept can yield to another upgrade.
+    by_session = state.sockets.setdefault(account_id, {})
+    if sum(map(len, by_session.values())) >= MAX_ACCOUNT_SOCKETS:
+        await socket.close(code=1008)
+        return
+    peers = by_session.setdefault(token, {})
+    key = id(socket)
+    peers[key] = socket
+    try:
+        await socket.accept()
+        event = await socket.receive()
+        if event["type"] == "websocket.receive":
+            # No application messages are defined for the account build yet.
+            await socket.close(code=1008)
+    finally:
+        del peers[key]
+        if not peers:
+            del by_session[token]
+        if not by_session:
+            del state.sockets[account_id]
 
 
 @app.get("/session")

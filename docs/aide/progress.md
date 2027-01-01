@@ -116,6 +116,8 @@ Let two people sign in separately and find a known handle.
 
 ✅ [Item 026 — Resolve an exact handle for a signed-in user](items/026-resolve-exact-handle.md) · 1 January 2027 · [Lookup checks](items/026-resolve-exact-handle.md#validation-results) · [Independent on lookup versus conversation access](items/026-resolve-exact-handle.md#learning-review).
 
+✅ [Item 027 — Authenticate and bound account sockets](items/027-authenticate-and-bound-account-sockets.md) · 1 January 2027 · [Admission and cleanup checks](items/027-authenticate-and-bound-account-sockets.md#validation-results) · [Independent on per-account capacity](items/027-authenticate-and-bound-account-sockets.md#learning-review).
+
 **Deliverables**
 
 - [ ] Add a local SQLite schema with stable account IDs, unique handles and maintained password hashing. Provide registration and exact lookup without listing accounts.

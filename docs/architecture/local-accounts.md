@@ -13,7 +13,7 @@ flowchart LR
 
 ## Current interface
 
-Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts, GET /accounts/lookup and GET and POST /session. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405. An upgrade to /ws is declined before acceptance (HTTP 403 under Uvicorn). No WebSocket session exists to receive an error event.
+Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts, GET /accounts/lookup, GET and POST /session and authenticated upgrades at /ws. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405.
 
 ## SQLite account store
 
@@ -107,13 +107,35 @@ $found.account_id -eq $created.account_id
 $found.handle -eq 'bobby'
 ```
 
+## Account sockets
+
+Open ws://127.0.0.1:8000/ws from the signed-in page. The browser sends the host cookie automatically. Keep session identifiers out of URLs. The server requires exactly one Origin equal to http://127.0.0.1:8000 and resolves the current session against worker memory. Two tabs can connect under one session. All sessions of that account share two slots. A different account has its own two slots.
+
+```mermaid
+flowchart TD
+    A[Upgrade request] --> B{Trusted Origin and live session?}
+    B -->|No| D[Reject before acceptance]
+    B -->|Yes| C{Account has a free slot?}
+    C -->|No| D
+    C -->|Yes| E[Reserve by account and session]
+    E --> F[Accept upgrade]
+    F -->|Failure or cancellation| G[Release slot and prune empty groups]
+    F -->|101| H[Wait for disconnect or application frame]
+    H -->|Disconnect or cancellation| G
+    H -->|Text or binary| I[Close sender with 1008]
+    I --> G
+```
+
+An application denial produces HTTP 403 under Uvicorn. A malformed handshake may fail earlier in the protocol backend. Capacity includes pending accepts. The single event loop checks the count and reserves a slot without yielding. The registry holds sockets grouped by account and session until handler cleanup. No application messages are supported. Ping and Pong remain transport controls. Item 027 checks expiry at admission only. Item 028 covers idle expiry and logout.
+
+Stop other workers and run `.venv\Scripts\python.exe docs/experiments/027-sockets.py` from the repository root with port 8000 free. The [probe](../experiments/027-sockets.py) starts one disposable worker and checks admission, independent accounts, slot reuse and diagnostic markers. Run `.venv\Scripts\python.exe -m pytest -q tests/test_account_sockets.py` for registry counts, duplicate Origins, expiry and forced lifecycle failures.
+
 ## Planned account contract
 
 The following paths remain unavailable in 022. Use synthetic data on loopback. Treat browser fields, cookies and socket frames as untrusted. Check cross-site requests before changing state. Check the socket Origin against the exact page origin and verify the session separately. Resolve identity server-side and check permissions for every protected operation.
 
 | Item | Request | Success | Expected failures |
 |---|---|---|---|
-| 027 | Upgrade /ws with session | 101 account socket | 403 before acceptance for invalid session or origin |
 | 028 | DELETE /session | 204 and close session sockets | 401 invalid session |
 
 For account HTTP handlers use a stable JSON detail code such as `{"detail":"invalid_input"}` for 422 validation errors. Reject failed cross-site checks with 403. Keep authentication errors generic and omit submitted fields, credentials, cookies and stack traces from responses and diagnostics. Disable access logging in the local launch command. Account sockets must never join the lab broadcast.
