@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import secrets
 import sqlite3
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from argon2.exceptions import HashingError, InvalidHashError, VerificationError,
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse
 
-from account_store import create_account, credentials, find_peer, initialize, normalize_handle
+from account_store import create_account, credentials, find_peer, initialize, normalize_handle, open_thread
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
 ORIGIN = "http://127.0.0.1:8000"
@@ -56,8 +57,7 @@ def require_origin(request: Request) -> None:
         raise HTTPException(403, "invalid_origin")
 
 
-async def credential_input(request: Request) -> tuple[str, str]:
-    require_origin(request)
+async def json_fields(request: Request, fields: set[str]) -> dict:
     types = request.headers.getlist("content-type")
     if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "unsupported_media_type")
@@ -69,8 +69,17 @@ async def credential_input(request: Request) -> tuple[str, str]:
         body.extend(chunk)
     try:
         data = json.loads(body.decode("utf-8"), object_pairs_hook=unique_fields)
-        if not isinstance(data, dict) or data.keys() != {"handle", "password"}:
+        if not isinstance(data, dict) or data.keys() != fields:
             raise ValueError
+        return data
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "invalid_input") from None
+
+
+async def credential_input(request: Request) -> tuple[str, str]:
+    require_origin(request)
+    data = await json_fields(request, {"handle", "password"})
+    try:
         handle = normalize_handle(data["handle"])
         password = data["password"]
         if not isinstance(password, str) or not 15 <= len(password) <= 128 or password.isspace():
@@ -234,6 +243,33 @@ async def lookup_peer(request: Request, response: Response):
         raise HTTPException(404, "peer_not_found", headers=headers)
     response.headers.update(headers)
     return {"account_id": peer[0], "handle": peer[1]}
+
+
+@app.post("/threads")
+async def open_private_thread(request: Request, response: Response):
+    headers = {"Cache-Control": "no-store"}
+    try:
+        require_origin(request)
+        caller_id = require_account(request)
+        if request.query_params:
+            raise HTTPException(422, "invalid_input")
+        peer_id = (await json_fields(request, {"peer_id"}))["peer_id"]
+        if (not isinstance(peer_id, str) or not re.fullmatch(r"[0-9a-f]{32}", peer_id)
+                or peer_id == caller_id):
+            raise HTTPException(422, "invalid_input")
+        # The cookie can expire or be revoked while the body is streaming.
+        require_account(request)
+        thread_id = await asyncio.to_thread(open_thread, DATABASE, caller_id, peer_id)
+        require_account(request)
+        if thread_id is None:
+            raise HTTPException(404, "peer_not_found")
+    except HTTPException as error:
+        error.headers = headers
+        raise
+    except sqlite3.Error:
+        raise HTTPException(503, "storage_unavailable", headers=headers) from None
+    response.headers.update(headers)
+    return {"thread_id": thread_id, "peer_id": peer_id}
 
 
 @app.get("/", response_class=HTMLResponse)

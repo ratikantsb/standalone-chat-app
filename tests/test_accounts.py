@@ -1,6 +1,9 @@
 import logging
 import sqlite3
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from threading import Barrier
+from uuid import UUID
 
 import pytest
 from argon2 import PasswordHasher
@@ -8,6 +11,7 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+import account_store
 from accounts import COOKIE, app
 
 ORIGIN = "http://127.0.0.1:8000"
@@ -23,6 +27,81 @@ def registered():
 
 
 LOGIN = {"handle": "ALICE", "password": PASSWORD}
+
+
+def test_open_thread_opposite_requests(registered, database, monkeypatch):
+    client, alice = registered
+    assert client.get("/").status_code == 200
+    bob_login = dict(LOGIN, handle="bob")
+    bob = client.post("/accounts", json=bob_login).json()
+    callers = []
+    for login, peer in ((LOGIN, bob), (bob_login, alice)):
+        token = client.post("/session", json=login).cookies[COOKIE]
+        client.cookies.clear()
+        callers.append((token, peer["account_id"]))
+
+    ready = Barrier(2)
+    connect = account_store.connection
+
+    @contextmanager
+    def synchronized(path):
+        with connect(path) as db:
+            ready.wait(timeout=5)
+            yield db
+
+    def request_thread(caller):
+        token, peer_id = caller
+        result = client.post("/threads", headers={"Cookie": f"{COOKIE}={token}"},
+                             json={"peer_id": peer_id})
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "no-store"
+        body = result.json()
+        assert body == {"peer_id": peer_id, "thread_id": body["thread_id"]}
+        assert UUID(body["thread_id"]).hex == body["thread_id"]
+        return body["thread_id"]
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as pool:
+        patch.setattr(account_store, "connection", synchronized)
+        first, second = pool.map(request_thread, callers)
+    assert first == second == request_thread(callers[0])
+    with connect(database) as db:
+        pair = sorted((alice["account_id"], bob["account_id"]))
+        assert db.execute("SELECT thread_id, account_low, account_high FROM threads").fetchall() == [
+            (first, *pair)
+        ]
+
+
+def test_open_thread_rejections(registered, database):
+    client, alice = registered
+    bob = client.post("/accounts", json=dict(LOGIN, handle="bob")).json()["account_id"]
+    payload = {"peer_id": bob}
+
+    def rejected(code, detail, url="/threads", **kwargs):
+        response = client.post(url, **kwargs)
+        assert response.status_code == code
+        assert response.json() == {"detail": detail}
+        assert response.headers["cache-control"] == "no-store"
+
+    rejected(401, "invalid_session", json=payload)
+    assert client.post("/session", json=LOGIN).status_code == 200
+    rejected(403, "invalid_origin", headers={"Origin": "null"}, json=payload)
+    rejected(404, "peer_not_found", json={"peer_id": "0" * 32})
+    rejected(422, "invalid_input", "/threads?caller=bob", json=payload)
+    for value in (alice["account_id"], None, 123, "A" * 32, "bad", [bob]):
+        rejected(422, "invalid_input", json={"peer_id": value})
+    rejected(422, "invalid_input", json=dict(payload, caller_id=bob))
+    headers = {"Content-Type": "application/json"}
+    rejected(422, "invalid_input", headers=headers,
+             content='{"peer_id":"%s","peer_id":"%s"}' % (bob, bob))
+    rejected(415, "unsupported_media_type", content=b"{}")
+    rejected(413, "body_too_large", headers=headers, content=b" " * 4097)
+    with account_store.connection(database) as db:
+        assert db.execute("SELECT count(*) FROM threads").fetchone() == (0,)
+        db.execute("""CREATE TRIGGER fail_open AFTER INSERT ON threads
+                      BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END""")
+    rejected(503, "storage_unavailable", json=payload)
+    with account_store.connection(database) as db:
+        assert db.execute("SELECT count(*) FROM threads").fetchone() == (0,)
 
 
 def test_three_account_lookup_and_socket_identity():

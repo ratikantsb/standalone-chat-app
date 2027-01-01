@@ -13,6 +13,8 @@ flowchart LR
 
 ## Current interface
 
+Signed-in users can [open a private thread](private-history.md#open-a-pair) with POST /threads using the peer ID from exact lookup. The browser controls are scheduled for Item 039.
+
 Uvicorn selects the application at startup. The account module imports no room code and mounts no lab router. It serves GET / (200 HTML), POST /accounts, GET /accounts/lookup, GET, POST and DELETE /session and authenticated upgrades at /ws. Query parameters including mode=live cannot select another application. Unknown HTTP paths including /message/send/ and /message/fetch-new/ return 404 with `{"detail":"Not Found"}`. Unsupported methods on / return 405.
 
 Keep accounts.html beside accounts.py. Open the loopback page in two separate browser profiles. Create an account in each, sign in and enter the other profile's exact handle. The selected peer is local to the page and clears on reload. The page checks GET /session on load and every ten seconds while signed in. Browser throttling can delay the visible expiry notice. Protected requests still check the session on the server. Signing out clears the current view immediately on success.

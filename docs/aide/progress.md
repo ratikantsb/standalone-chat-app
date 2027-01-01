@@ -148,6 +148,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 032 — Add private thread and message tables](items/032-private-history-tables.md) · 2 January 2027 · [Upgrade and constraint checks](items/032-private-history-tables.md#validation-results) · [Independent on unordered pairs, position uniqueness with hints](items/032-private-history-tables.md#learning-review).
 
+✅ [Item 033 — Open one thread from either side](items/033-open-private-thread.md) · 2 January 2027 · [Concurrent opens and restart](items/033-open-private-thread.md#validation-results) · [Independent on shared history, concurrent opens with hints](items/033-open-private-thread.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

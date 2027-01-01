@@ -79,6 +79,23 @@ def create_account(path: Path, handle: str, password_hash: str) -> str | None:
         return account_id if result.rowcount else None
 
 
+def open_thread(path: Path, caller_id: str, peer_id: str) -> str | None:
+    pair = sorted((caller_id, peer_id))
+    with connection(path) as db:
+        # Write first so competing opens serialize before reading the winning ID.
+        db.execute(
+            """INSERT INTO threads (thread_id, account_low, account_high)
+               SELECT ?, ?, ? FROM accounts WHERE account_id = ?
+               ON CONFLICT(account_low, account_high) DO NOTHING""",
+            (uuid4().hex, *pair, peer_id),
+        )
+        row = db.execute(
+            "SELECT thread_id FROM threads WHERE account_low = ? AND account_high = ?",
+            pair,
+        ).fetchone()
+    return row[0] if row else None
+
+
 def credentials(path: Path, handle: str) -> tuple[str, str] | None:
     with connection(path) as db:
         return db.execute(

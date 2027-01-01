@@ -56,6 +56,10 @@ IDs are opaque strings of 32 lowercase hexadecimal characters, matching existing
 
 ## Open a pair
 
+Implemented in [Item 033](../aide/items/033-open-private-thread.md). The handler rechecks authentication after reading the request body and after SQLite returns. If the session ends during a committed open, a 401 can still follow the commit. Sign back in and open the same pair to recover its ID.
+
+The store sorts the IDs and inserts from the matching peer account. A missing peer produces no row. On a pair conflict SQLite keeps the original row. Both paths select the stored ID by pair within the same transaction and return it only after commit. Other database errors produce 503. Opening a thread creates no messages.
+
 `POST /threads` with exactly `{"peer_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}` uses the ID returned by lookup. Require a different existing account. Canonically order both account IDs and enforce a unique pair in SQLite. Concurrent opposite opens must resolve to one committed thread. Return 200 for both new and existing pairs. The peer is relative to the caller.
 
 ```json
