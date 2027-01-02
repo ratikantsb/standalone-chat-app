@@ -127,6 +127,25 @@ def run_thread_operation(path: Path, caller_id: str, thread_id: str, write: bool
         return operation(db, thread_id, caller_id)
 
 
+MAX_POSITION = 9_007_199_254_740_991
+
+
+def read_history(db: sqlite3.Connection, thread_id: str, _caller_id: str, *,
+                 before: int, limit: int) -> dict:
+    cursor = db.cursor()
+    cursor.row_factory = sqlite3.Row
+    rows = cursor.execute(
+        """SELECT message_id, thread_id, sender_id, position, created_at, text
+           FROM messages WHERE thread_id = ? AND position < ?
+           ORDER BY position DESC LIMIT ?""",
+        (thread_id, before, limit + 1),
+    ).fetchall()
+    return {
+        "messages": [dict(row) for row in rows[:limit]],
+        "next_before": rows[limit - 1]["position"] if len(rows) > limit else None,
+    }
+
+
 def message_time() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 

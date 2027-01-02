@@ -190,6 +190,64 @@ def test_private_send_denials(pair):
     assert snapshot(pair.path) == before
 
 
+def test_history_pages(pair):
+    def page(query="", who="alice", url=pair.send_url):
+        result = pair.client.get(url + query, headers=pair.auth[who])
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "no-store"
+        return result.json()
+
+    empty = {"messages": [], "next_before": None}
+    assert page() == empty
+    other = pair.client.post("/threads", headers=pair.auth["alice"],
+                             json={"peer_id": pair.ids["cara"]}).json()["thread_id"]
+    other_url = f"/threads/{other}/messages"
+    sent = []
+    for i in range(1, 22):
+        if i == 10:
+            private = pair.client.post(other_url, headers=pair.auth["cara"], json={"text": "other"})
+            assert private.status_code == 201
+        result = pair.client.post(pair.send_url, headers=pair.auth["bob"], json={"text": str(i)})
+        assert result.status_code == 201
+        sent.append(result.json())
+        if i == 20:
+            assert page() == {"messages": sent[::-1], "next_before": None}
+
+    assert page() == {"messages": sent[:0:-1], "next_before": 2}
+    assert page("?before=2", "bob") == {"messages": sent[:1], "next_before": None}
+    assert page("?before=1") == empty
+    assert page("?before=8&limit=1") == {"messages": [sent[6]], "next_before": 7}
+    assert page("?limit=50&before=9007199254740991") == {
+        "messages": sent[::-1], "next_before": None,
+    }
+    assert page(url=other_url) == {"messages": [private.json()], "next_before": None}
+
+
+def test_history_denials(pair):
+    assert pair.client.post(pair.send_url, headers=pair.auth["alice"],
+                            json={"text": "private"}).status_code == 201
+    before = snapshot(pair.path)
+
+    def denied(status, detail, who="alice", url=pair.send_url):
+        result = pair.client.get(url, headers=pair.auth.get(who, {}))
+        assert result.status_code == status
+        assert result.json() == {"detail": detail}
+        assert result.headers["cache-control"] == "no-store"
+
+    denied(401, "invalid_session", None)
+    denied(404, "thread_not_found", "cara")
+    denied(404, "thread_not_found", url="/threads/" + "0" * 32 + "/messages")
+    denied(422, "invalid_input", url="/threads/bad/messages")
+    for query in ("before=", "before=0", "before=01", "before=-1", "before=%2B1",
+                  "before=1.5", "before=9007199254740992", "before=" + "9" * 100,
+                  "before=1&before=2", "limit=1&limit=1", "limit=0", "limit=51",
+                  "limit=02", "offset=1"):
+        denied(422, "invalid_input", url=pair.send_url + "?" + query)
+    pair.clock.now = accounts.SESSION_SECONDS
+    denied(401, "invalid_session")
+    assert snapshot(pair.path) == before
+
+
 def stored_messages(path):
     with connection(path) as db:
         db.row_factory = sqlite3.Row

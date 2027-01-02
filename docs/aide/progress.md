@@ -156,6 +156,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 036 — Prove rollback and concurrent write isolation](items/036-write-isolation.md) · 2 January 2027 · [Rollback and 60 concurrent sends](items/036-write-isolation.md#validation-results) · [Independent on isolation and position predictions, needs practice on lock timeouts](items/036-write-isolation.md#learning-review).
 
+✅ [Item 037 — Read bounded history by cursor](items/037-bounded-history.md) · 2 January 2027 · [Pagination and access checks](items/037-bounded-history.md#validation-results) · [Independent on page and cursor selection, with hints on exclusive boundaries](items/037-bounded-history.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

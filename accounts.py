@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse
 
 from account_store import (
     ThreadNotFound, create_account, credentials, find_peer, initialize, normalize_handle,
-    insert_message, open_thread, run_thread_operation,
+    MAX_POSITION, insert_message, open_thread, read_history, run_thread_operation,
 )
 
 DATABASE = Path(__file__).with_name("accounts.sqlite3")
@@ -299,6 +299,28 @@ async def open_private_thread(request: Request, response: Response):
         raise HTTPException(503, "storage_unavailable", headers=headers) from None
     response.headers.update(headers)
     return {"thread_id": thread_id, "peer_id": peer_id}
+
+
+@app.get("/threads/{thread_id}/messages")
+async def history(thread_id: str, request: Request, response: Response):
+    try:
+        require_account(request)
+        params = {}
+        bounds = {"before": MAX_POSITION, "limit": 50}
+        for key, value in request.query_params.multi_items():
+            if (key not in bounds or key in params
+                    or not re.fullmatch(r"[1-9][0-9]{0,15}", value)
+                    or int(value) > bounds[key]):
+                raise HTTPException(422, "invalid_input")
+            params[key] = int(value)
+    except HTTPException as error:
+        error.headers = {"Cache-Control": "no-store"}
+        raise
+
+    # An omitted cursor includes even the largest legal stored position.
+    operation = partial(read_history, before=params.get("before", MAX_POSITION + 1),
+                        limit=params.get("limit", 20))
+    return await private_operation(request, response, thread_id, operation)
 
 
 @app.post("/threads/{thread_id}/messages", status_code=201)
