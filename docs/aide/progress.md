@@ -154,6 +154,8 @@ Give a pair one persistent thread with a browser form and manually refreshed his
 
 ✅ [Item 035 — Commit ordered text messages over HTTP](items/035-commit-ordered-text.md) · 2 January 2027 · [Ordered sends and commit failure](items/035-commit-ordered-text.md#validation-results) · [Independent on commit timing, ordering with hints](items/035-commit-ordered-text.md#learning-review).
 
+✅ [Item 036 — Prove rollback and concurrent write isolation](items/036-write-isolation.md) · 2 January 2027 · [Rollback and 60 concurrent sends](items/036-write-isolation.md#validation-results) · [Independent on isolation and position predictions, needs practice on lock timeouts](items/036-write-isolation.md#learning-review).
+
 **Deliverables**
 
 - [ ] Enforce pair uniqueness and shared membership rules. Derive the sender from the session and use parameterized writes.

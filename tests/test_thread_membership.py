@@ -1,3 +1,7 @@
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Barrier
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -5,6 +9,7 @@ import pytest
 from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
+import account_store
 import accounts
 from account_store import connection
 from accounts import COOKIE, ORIGIN, private_operation
@@ -183,6 +188,71 @@ def test_private_send_denials(pair):
     pair.clock.now = accounts.SESSION_SECONDS
     denied(401, "invalid_session")
     assert snapshot(pair.path) == before
+
+
+def stored_messages(path):
+    with connection(path) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute("SELECT * FROM messages ORDER BY position")]
+
+
+def test_rollback_isolation(pair, monkeypatch):
+    before = snapshot(pair.path)
+    attempted = []
+
+    def fail_after_insert(db, thread_id, caller_id, *, text):
+        message = account_store.insert_message(db, thread_id, caller_id, text=text)
+        assert db.in_transaction
+        assert db.execute("SELECT message_id FROM messages").fetchall() == [(message["message_id"],)]
+        assert snapshot(pair.path) == before
+        attempted.append(message)
+        raise sqlite3.OperationalError("injected before commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts, "insert_message", fail_after_insert)
+        result = pair.client.post(pair.send_url, headers=pair.auth["alice"], json={"text": "fail"})
+    assert result.status_code == 503
+    assert result.json() == {"detail": "storage_unavailable"}
+    assert snapshot(pair.path) == before
+
+    retry = pair.client.post(pair.send_url, headers=pair.auth["alice"], json={"text": "recover"})
+    assert retry.status_code == 201
+    assert retry.json()["position"] == attempted[0]["position"] == 1
+    assert retry.json()["message_id"] != attempted[0]["message_id"]
+    assert stored_messages(pair.path) == [retry.json()]
+
+
+def test_concurrent_write_isolation(pair, monkeypatch):
+    ready = Barrier(2, timeout=10)
+
+    @contextmanager
+    def synchronized(path):
+        with connection(path) as db:
+            # Both connections must arrive before either takes the write lock.
+            ready.wait()
+            yield db
+
+    def send(handle, index):
+        text = f"{handle} {index}"
+        result = pair.client.post(pair.send_url, headers=pair.auth[handle], json={"text": text})
+        assert result.status_code == 201
+        message = result.json()
+        assert message["sender_id"] == pair.ids[handle]
+        assert message["thread_id"] == pair.thread_id
+        assert message["text"] == text
+        return message
+
+    replies = []
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as pool:
+        patch.setattr(account_store, "connection", synchronized)
+        for index in range(30):
+            requests = [pool.submit(send, handle, index) for handle in ("alice", "bob")]
+            replies.extend(request.result() for request in requests)
+
+    rows = stored_messages(pair.path)
+    assert len({reply["message_id"] for reply in replies}) == 60
+    assert [row["position"] for row in rows] == list(range(1, 61))
+    assert rows == sorted(replies, key=lambda reply: reply["position"])
 
 
 def test_private_send_commit_failure(pair):
